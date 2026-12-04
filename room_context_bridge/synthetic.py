@@ -57,7 +57,11 @@ def synthetic_states(count: int, *, start: datetime | None = None) -> list[RoomS
 
 
 def seed_demo(store: StateStore, count: int) -> dict[str, int]:
-    accepted = sum(store.record(state) for state in synthetic_states(count))
+    current = store.current()
+    start = datetime.now(timezone.utc)
+    if current is not None:
+        start = max(start, current.pose.observed_at + timedelta(microseconds=1))
+    accepted = sum(store.record(state) for state in synthetic_states(count, start=start))
     return {"observations": count, "new_states": accepted, "duplicates": count - accepted}
 
 

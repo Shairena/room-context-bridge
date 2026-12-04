@@ -37,6 +37,19 @@ class ModelTests(unittest.TestCase):
 
 
 class StateStoreTests(unittest.TestCase):
+    def test_simulator_can_run_again_when_prior_samples_are_ahead_of_clock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = StateStore(Path(directory) / "state.sqlite3")
+            ahead = datetime.now(timezone.utc) + timedelta(days=1)
+            store.record(synthetic_states(1, start=ahead)[0])
+            seed_demo(store, 6)
+            result = seed_demo(store, 6)
+            history = store.history(limit=20)
+            self.assertEqual(result, {"observations": 6, "new_states": 5, "duplicates": 1})
+            self.assertEqual(len(history), 10)
+            self.assertTrue(all(a.changed_at < b.changed_at for a, b in zip(history, history[1:])))
+            self.assertGreater(store.current().pose.observed_at, ahead)
+
     def test_simulator_writes_only_unique_states(self):
         with tempfile.TemporaryDirectory() as directory:
             store = StateStore(Path(directory) / "state.sqlite3")

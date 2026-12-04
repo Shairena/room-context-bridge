@@ -20,7 +20,7 @@ python -m venv .venv
 & .\.venv\Scripts\python.exe -m room_context_bridge.synthetic --count 6
 ```
 
-The simulator writes to `%LOCALAPPDATA%\RoomContextBridge\room_state.sqlite3`. It does not erase prior history. Re-running identical states does not add duplicate events. The current state retains the latest observation time even if its values are unchanged; older observations and conflicting states with the same timestamp are rejected.
+The simulator writes to `%LOCALAPPDATA%\RoomContextBridge\room_state.sqlite3`. It does not erase prior history. Consecutive identical states do not add duplicate events; running the route again appends its changes. Synthetic timestamps advance from the latest stored observation and may be ahead of the wall clock. The current state retains the latest observation time even if its values are unchanged; older observations and conflicting states with the same timestamp are rejected. Use a separate data directory for real observations: the simulator replaces the current state with synthetic data. Do not run simulator instances concurrently against the same database: a route may fail after being partially recorded.
 
 ## Connect MCP to Codex manually
 
