@@ -31,6 +31,12 @@ target, not a promise of compatibility with any particular installed release.
 - [PointMapEntity](https://github.com/Hypfer/Valetudo/blob/08162e53081682d56c9e1b053a2df6e579851f9e/backend/lib/entities/map/entities/PointMapEntity.js)
   defines `robot_position` and an optional angle in degrees, with zero north.
   The cited declaration does not specify the direction of positive rotation.
+- The pinned [RobotRouter](https://github.com/Hypfer/Valetudo/blob/08162e53081682d56c9e1b053a2df6e579851f9e/backend/lib/webserver/RobotRouter.js)
+  returns `robot.state.map` for its read-only `/state/map` route. Unlike the
+  nearby `/state` route, that handler does not call `pollState`. A community
+  [usage example](https://github.com/Hypfer/Valetudo/discussions/2438)
+  shows the full `GET /api/v2/robot/state/map` path. This establishes neither
+  the age of a returned map nor compatibility with every installed version.
 
 ## Proposed Boundary
 
