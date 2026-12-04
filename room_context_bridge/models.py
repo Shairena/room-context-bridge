@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_QUALITY = {"ok", "low", "lost"}
+
+
+def _require_id(value: str, field: str) -> None:
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise ValueError(f"{field} must be a 1-64 character identifier")
+
+
+def _require_label(value: str, field: str) -> None:
+    if not isinstance(value, str) or not value.strip() or len(value) > 160:
+        raise ValueError(f"{field} must be non-empty and at most 160 characters")
+
+
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("observed_at must include a timezone")
+    return value.astimezone(timezone.utc)
+
+
+def _finite(value: float, field: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{field} must be a finite number")
+
+
+@dataclass(frozen=True)
+class RoomNode:
+    id: str
+    name: str
+
+    def __post_init__(self) -> None:
+        _require_id(self.id, "node id")
+        _require_label(self.name, "node name")
+
+
+@dataclass(frozen=True)
+class RoomEdge:
+    source_id: str
+    target_id: str
+
+    def __post_init__(self) -> None:
+        _require_id(self.source_id, "edge source_id")
+        _require_id(self.target_id, "edge target_id")
+        if self.source_id == self.target_id:
+            raise ValueError("an edge must connect two different nodes")
+
+
+@dataclass(frozen=True)
+class RoomMap:
+    id: str
+    source: str
+    nodes: tuple[RoomNode, ...]
+    edges: tuple[RoomEdge, ...]
+
+    def __post_init__(self) -> None:
+        _require_id(self.id, "map id")
+        _require_id(self.source, "map source")
+        object.__setattr__(self, "nodes", tuple(self.nodes))
+        object.__setattr__(self, "edges", tuple(self.edges))
+        node_ids = [node.id for node in self.nodes]
+        if len(node_ids) != len(set(node_ids)):
+            raise ValueError("map node ids must be unique")
+        known = set(node_ids)
+        for edge in self.edges:
+            if edge.source_id not in known or edge.target_id not in known:
+                raise ValueError("map edge references an unknown node")
+
+
+@dataclass(frozen=True)
+class Pose:
+    x_m: float
+    y_m: float
+    heading_rad: float
+    quality: str
+    source: str
+    observed_at: datetime
+
+    def __post_init__(self) -> None:
+        _finite(self.x_m, "x_m")
+        _finite(self.y_m, "y_m")
+        _finite(self.heading_rad, "heading_rad")
+        if self.quality not in _QUALITY:
+            raise ValueError("quality must be one of: ok, low, lost")
+        _require_id(self.source, "pose source")
+        object.__setattr__(self, "observed_at", _utc(self.observed_at))
+
+
+@dataclass(frozen=True)
+class RoomState:
+    room_map: RoomMap
+    pose: Pose
+    node_id: str | None
+
+    def __post_init__(self) -> None:
+        if self.node_id is not None:
+            _require_id(self.node_id, "current node_id")
+            if self.node_id not in {node.id for node in self.room_map.nodes}:
+                raise ValueError("current node_id is not present in the map")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "map": {
+                "id": self.room_map.id,
+                "source": self.room_map.source,
+                "nodes": [{"id": node.id, "name": node.name} for node in self.room_map.nodes],
+                "edges": [
+                    {"source_id": edge.source_id, "target_id": edge.target_id}
+                    for edge in self.room_map.edges
+                ],
+            },
+            "pose": {
+                "x_m": self.pose.x_m,
+                "y_m": self.pose.y_m,
+                "heading_rad": self.pose.heading_rad,
+                "quality": self.pose.quality,
+                "source": self.pose.source,
+                "observed_at": self.pose.observed_at.isoformat(),
+            },
+            "node_id": self.node_id,
+        }
+
+    @classmethod
+    def from_dict(cls, value: dict[str, Any]) -> RoomState:
+        try:
+            map_data = value["map"]
+            pose_data = value["pose"]
+            room_map = RoomMap(
+                id=map_data["id"],
+                source=map_data["source"],
+                nodes=tuple(RoomNode(**node) for node in map_data["nodes"]),
+                edges=tuple(RoomEdge(**edge) for edge in map_data["edges"]),
+            )
+            pose = Pose(
+                x_m=pose_data["x_m"],
+                y_m=pose_data["y_m"],
+                heading_rad=pose_data["heading_rad"],
+                quality=pose_data["quality"],
+                source=pose_data["source"],
+                observed_at=datetime.fromisoformat(pose_data["observed_at"]),
+            )
+            return cls(room_map=room_map, pose=pose, node_id=value["node_id"])
+        except (KeyError, TypeError) as exc:
+            raise ValueError("invalid room-state payload") from exc
+
+    def fingerprint(self) -> str:
+        value = self.to_dict()
+        value["pose"].pop("observed_at")
+        canonical = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    def map_fingerprint(self) -> str:
+        canonical = json.dumps(
+            self.to_dict()["map"], ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class HistoryEntry:
+    id: int
+    changed_at: datetime
+    state: RoomState
