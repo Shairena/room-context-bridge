@@ -14,6 +14,30 @@ from room_context_bridge.synthetic import SYNTHETIC_MAP
 
 
 class HookTests(unittest.TestCase):
+    def test_hook_command_can_be_restricted_to_one_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = StateStore(Path(directory) / "RoomContextBridge" / "room_state.sqlite3")
+            store.record(RoomState(
+                room_map=SYNTHETIC_MAP,
+                pose=Pose(0, 0, 0, "ok", "synthetic", datetime.now(timezone.utc)),
+                node_id="hall",
+            ))
+            env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE") if key in os.environ}
+            env["LOCALAPPDATA"] = directory
+            command = [sys.executable, "-m", "room_context_bridge.hook", "--session-id", "allowed"]
+            for session, expected in (("other", False), ("allowed", True)):
+                process = subprocess.run(
+                    command,
+                    input=json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": session}),
+                    text=True, capture_output=True, check=True, timeout=10, env=env,
+                    cwd=Path(__file__).resolve().parents[1],
+                )
+                self.assertEqual(bool(process.stdout), expected)
+                self.assertEqual(process.stderr, "")
+                if expected:
+                    output = json.loads(process.stdout)
+                    self.assertIn("[SYNTHETIC ROOM]", output["hookSpecificOutput"]["additionalContext"])
+
     def test_only_user_prompt_submit_receives_additional_context(self):
         with tempfile.TemporaryDirectory() as directory:
             store = StateStore(Path(directory) / "state.sqlite3")

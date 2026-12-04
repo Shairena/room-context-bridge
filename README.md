@@ -83,6 +83,8 @@ To configure it manually, replace `C:/path/to/room-context-bridge` below with th
 ```
 
 Do not install the hook automatically. It runs on every matching user prompt after the user trusts it.
+To restrict it to one Codex session, append `--session-id SESSION_ID` to each
+hook command. Events from other sessions then produce no room context.
 
 ## Deliberate limits
 

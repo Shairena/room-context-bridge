@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import sqlite3
 import sys
@@ -54,10 +55,12 @@ def output_for_event(event: dict[str, Any], db_path: Path | None = None) -> dict
     return build_hook_output(event, StateStore(path, create=False))
 
 
-def main() -> int:
+def main(*, session_id: str | None = None) -> int:
     try:
         event = json.load(sys.stdin)
-        if not isinstance(event, dict):
+        if not isinstance(event, dict) or (
+            session_id is not None and event.get("session_id") != session_id
+        ):
             return 0
         path = default_database_path()
         if not path.is_file():
@@ -77,4 +80,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description="Provide room context to Codex.")
+    parser.add_argument("--session-id", help="Respond only to this Codex session.")
+    raise SystemExit(main(session_id=parser.parse_args().session_id))
