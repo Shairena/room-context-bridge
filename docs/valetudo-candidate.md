@@ -1,6 +1,6 @@
 # Valetudo Adapter Candidate
 
-Status: research only. No Valetudo adapter is implemented or enabled. The first
+Status: research and preliminary offline parsing. No Valetudo adapter is implemented or enabled. The first
 release remains simulator-only; no robot, broker, account, or user map is needed
 to run it.
 
@@ -79,8 +79,10 @@ Valetudo or any hardware has been exercised.
 
 ## Proposed Partial-Observation Contract
 
-This contract is a design proposal, not an implemented API. A future adapter
-should first return a partial observation rather than constructing the current
+The standalone `room_context_bridge.valetudo_partial` parser returns an offline
+partial observation without reading a device or writing state. Its inclusive
+edge check is a local policy, not a confirmed upstream boundary convention.
+A future adapter should return a partial observation rather than constructing the current
 `RoomState` directly:
 
 | Field | Proposed meaning |
