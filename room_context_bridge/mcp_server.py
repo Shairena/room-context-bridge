@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Image
 
+from .home_assistant import read_home_assistant, read_home_assistant_image
 from .storage import StateStore, default_database_path
+from .vacuum_sources import VacuumSourceError, read_valetudo, read_xiaomi
 
 
 mcp = MCPServer(
@@ -68,6 +72,48 @@ def get_movement_history(since: str | None = None, limit: int = 50) -> str:
         ensure_ascii=False,
         separators=(",", ":"),
     )
+
+
+@mcp.tool()
+def get_vacuum_observation(include_map: bool = False) -> str:
+    """Read the user-configured vacuum; missing fields remain unknown."""
+    source = os.environ.get("ROOM_CONTEXT_VACUUM_SOURCE", "")
+    try:
+        if source == "valetudo":
+            reading = read_valetudo(os.environ.get("ROOM_CONTEXT_VALETUDO_URL", ""), include_map=include_map)
+        elif source == "xiaomi":
+            port_text = os.environ.get("ROOM_CONTEXT_XIAOMI_PORT", "54321")
+            try:
+                port = int(port_text)
+            except ValueError:
+                raise VacuumSourceError("invalid_xiaomi_port") from None
+            reading = read_xiaomi(os.environ.get("ROOM_CONTEXT_XIAOMI_HOST", ""),
+                                  os.environ.get("ROOM_CONTEXT_XIAOMI_TOKEN", ""), port=port)
+        elif source == "home_assistant":
+            reading = read_home_assistant(os.environ.get("ROOM_CONTEXT_HA_URL", ""),
+                                          os.environ.get("ROOM_CONTEXT_HA_ENTITY", ""),
+                                          os.environ.get("ROOM_CONTEXT_HA_TOKEN", ""), include_map=include_map)
+        elif not source:
+            return json.dumps({"available": False, "reason": "vacuum_not_configured"})
+        else:
+            raise VacuumSourceError("unsupported_vacuum_source")
+    except VacuumSourceError as exc:
+        return json.dumps({"available": False, "reason": str(exc)})
+    return json.dumps({"available": True, "reading": reading}, ensure_ascii=False, separators=(",", ":"))
+
+
+@mcp.tool()
+def get_vacuum_map_image() -> Image:
+    """Return the configured Home Assistant camera image on explicit request."""
+    if os.environ.get("ROOM_CONTEXT_VACUUM_SOURCE") != "home_assistant":
+        raise ValueError("home_assistant_not_configured")
+    try:
+        data, image_format = read_home_assistant_image(os.environ.get("ROOM_CONTEXT_HA_URL", ""),
+                                                      os.environ.get("ROOM_CONTEXT_HA_ENTITY", ""),
+                                                      os.environ.get("ROOM_CONTEXT_HA_TOKEN", ""))
+    except VacuumSourceError as exc:
+        raise ValueError(str(exc)) from None
+    return Image(data=data, format=image_format)
 
 
 if __name__ == "__main__":

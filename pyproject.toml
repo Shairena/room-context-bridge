@@ -7,7 +7,10 @@ name = "room-context-bridge"
 version = "0.1.0"
 description = "A local, change-aware room context MCP server for Codex"
 requires-python = ">=3.12"
-dependencies = ["mcp==2.3.0"]
+dependencies = ["mcp==2.3.0", "Pillow==13.0.0"]
 
 [tool.setuptools.packages.find]
 include = ["room_context_bridge*"]
+
+[tool.setuptools.package-data]
+room_context_bridge = ["_miio/*.cjs", "_miio/package.json", "_miio/package-lock.json"]

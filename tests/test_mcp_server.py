@@ -33,7 +33,7 @@ class MCPServerTests(unittest.IsolatedAsyncioTestCase):
                     tools = await client.list_tools()
                     self.assertEqual(
                         {tool.name for tool in tools.tools},
-                        {"get_current_state", "get_room_map", "get_movement_history"},
+                        {"get_current_state", "get_room_map", "get_movement_history", "get_vacuum_observation", "get_vacuum_map_image"},
                     )
                     result = await client.call_tool("get_current_state", {})
                     self.assertFalse(result.is_error)
@@ -70,7 +70,7 @@ class MCPServerTests(unittest.IsolatedAsyncioTestCase):
                 tools = await client.list_tools()
                 self.assertEqual(
                     {tool.name for tool in tools.tools},
-                    {"get_current_state", "get_room_map", "get_movement_history"},
+                    {"get_current_state", "get_room_map", "get_movement_history", "get_vacuum_observation", "get_vacuum_map_image"},
                 )
                 result = await client.call_tool("get_current_state", {})
                 self.assertFalse(result.is_error)
@@ -78,6 +78,9 @@ class MCPServerTests(unittest.IsolatedAsyncioTestCase):
                 payload = json.loads(content)
                 self.assertTrue(payload["available"])
                 self.assertEqual(payload["state"]["node_id"], "hall")
+                result = await client.call_tool("get_vacuum_observation", {})
+                content = next(block.text for block in result.content if hasattr(block, "text"))
+                self.assertEqual(json.loads(content)["reason"], "vacuum_not_configured")
 
 
 if __name__ == "__main__":

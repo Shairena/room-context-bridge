@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "dependencies": {
+    "miio": "0.15.6"
+  },
+  "overrides": {
+    "miio": {
+      "yargs": "17.7.2"
+    }
+  }
+}

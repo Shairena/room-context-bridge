@@ -1,13 +1,13 @@
 # Room Context Bridge
 
-A local, simulator-first room-state bridge for Codex. The repository currently contains no physical sensor driver. Demo coordinates are synthetic and are labeled as such.
+A local, simulator-first room-state bridge for Codex. Experimental read-only vacuum sources have been exercised with local simulators, not physical devices. Demo coordinates are synthetic and are labeled as such.
 
 ## Requirements
 
 - Python 3.12 or newer
 - Windows with the Codex desktop app or Codex CLI for the MCP integration
 
-The MCP Python SDK is pinned to `2.3.0`. That version uses `MCPServer` from `mcp.server` and defaults to the local `stdio` transport when `mcp.run()` is called.
+The MCP Python SDK is pinned to `2.3.0`. That version uses `MCPServer` from `mcp.server` and defaults to the local `stdio` transport when `mcp.run()` is called. Pillow is used to validate Home Assistant camera images.
 
 ## Install and exercise the simulator
 
@@ -33,7 +33,86 @@ args = ["-m", "room_context_bridge.mcp_server"]
 cwd = "C:/path/to/room-context-bridge"
 ```
 
-The server exposes read-only tools: `get_current_state`, `get_room_map`, and `get_movement_history`. The server does not edit chat messages, control a sensor, or accept a database path from tool arguments.
+The server exposes read-only tools: `get_current_state`, `get_room_map`, `get_movement_history`, `get_vacuum_observation`, and `get_vacuum_map_image`. The server does not edit chat messages, send movement commands, or accept a database path from tool arguments.
+
+## Read a vacuum on demand
+
+`get_vacuum_observation` is a separate read-only MCP tool. It is disabled until
+the user configures a source in the MCP server's environment; the tool itself
+does not accept an address or credential. It does not replace the simulator's
+stored state or automatically update the hook. Vacuum maps and locations are
+private: calling the tool gives the selected data to the configured Codex
+client and possibly its model provider.
+
+For a Valetudo device, set `ROOM_CONTEXT_VACUUM_SOURCE=valetudo` and
+`ROOM_CONTEXT_VALETUDO_URL` to its explicitly configured HTTP(S) base URL.
+The source performs only `GET /api/v2/robot/state/map`, without proxy use or
+redirects. It accepts map schema version 2 and a response up to 5 MiB. Calling
+the tool with `include_map=true` includes validated compressed floor, wall and
+segment layers. Map origin is top-left; position and size use centimetres.
+Receipt time is not measurement time, map age is unknown, and room connectivity
+and heading direction are not inferred. A supported Valetudo installation is
+required; this is not a generic stock-Xiaomi interface. HTTP authentication is
+not implemented; embedded credentials, URL query strings and redirects are
+rejected.
+
+For a stock Xiaomi Mi Robot Vacuum V1 (`rockrobo.vacuum.v1`), set
+`ROOM_CONTEXT_VACUUM_SOURCE=xiaomi`, `ROOM_CONTEXT_XIAOMI_HOST`, and
+`ROOM_CONTEXT_XIAOMI_TOKEN` in the server's environment before starting it.
+The host must be an explicit unicast IPv4 address, not a hostname or broadcast.
+An optional `ROOM_CONTEXT_XIAOMI_PORT` defaults to 54321. Install Node.js and,
+from this project checkout, install the optional MIT-licensed miIO client:
+
+```powershell
+npm ci --ignore-scripts --prefix .\room_context_bridge\_miio
+```
+
+The token remains local, is sent to the child over stdin rather than command
+arguments, and is never returned by the MCP tool. Do not put credentials in a
+chat or a tracked configuration file. Environment variables can be visible to
+processes under the same user account. This source reads only status: it returns
+battery and the source's numeric state code, while map and position remain
+unknown. It checks the model before model-specific initialization and never
+uses a map token or issues movement commands. Other Xiaomi
+models and real-device compatibility are not established.
+
+For a Xiaomi map exposed by a separately configured local Home Assistant,
+one option is [Xiaomi Cloud Map Extractor](https://github.com/PiotrMachowski/Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor).
+Configure the integration and its camera in Home Assistant first; supported
+models and map availability depend on that integration. Keep Xiaomi credentials
+in Home Assistant, not in this project or a chat. To expose position and room
+details, configure its optional `vacuum_position`, `rooms`, and `is_empty`
+attributes; otherwise those fields remain unknown. Set these environment
+variables for the MCP server process:
+
+- `ROOM_CONTEXT_VACUUM_SOURCE=home_assistant`
+- `ROOM_CONTEXT_HA_URL`: the Home Assistant origin, without a path or query
+- `ROOM_CONTEXT_HA_ENTITY`: the selected camera, for example `camera.vacuum_map`
+- `ROOM_CONTEXT_HA_TOKEN`: a Home Assistant long-lived access token
+
+Use HTTPS for Home Assistant: plain HTTP is accepted only for loopback
+addresses, for example an SSH tunnel or the local simulator. Do not put tokens
+in chat or tracked files. The bridge sends the token in the Authorization
+header only, disables proxies and redirects, and reads only the selected
+camera. The tool does not accept connection settings or credentials as
+arguments. `get_vacuum_observation(include_map=true)` returns available
+position and room attributes; `get_vacuum_map_image` explicitly retrieves
+the camera's single-frame PNG or JPEG image, limited to 5 MiB and 16 million
+pixels and checked by decoding before return. Either operation can expose private map data
+to the configured client and its model provider. A Home Assistant update time
+is not a measurement timestamp; position units, frame, heading direction,
+connectivity and freshness are unknown. Missing fields are not inferred.
+The camera image may be cached, and neither tool updates the stored room state
+or hook. This path has only been checked against a synthetic Home Assistant.
+
+For development, `node --test tests/test_miio_client.cjs tests/test_miio_simulator.cjs`
+uses a synthetic loopback miIO device. The simulator uses the same miIO packet
+library as the client, so it is not an independent hardware compatibility test.
+The project is MIT-licensed; installed npm dependencies carry their own licenses.
+The lockfile overrides miIO's unused CLI `yargs` dependency to a newer version;
+this project uses the library API, not its CLI. The Xiaomi reader uses miIO
+0.15.6's internal transport API to check the model before device-specific
+initialization; changing that dependency requires retesting this boundary.
 
 Room maps, locations, and movement history can reveal private information. MCP calls and the optional hook provide selected data to Codex; depending on the configured client and model, that data may be sent to a model provider. Enable those integrations only when that sharing is intended. Local history remains on disk until the user removes it.
 
@@ -91,8 +170,7 @@ fields, so this is not a guarantee of isolation from every descendant.
 
 ## Deliberate limits
 
-- No Valetudo, Xiaomi, or other vacuum integration yet; the first public adapter will be selected from documented, testable interfaces.
-- [Valetudo candidate research](docs/valetudo-candidate.md) describes the source format and unresolved adapter boundaries; it is not an implemented driver.
+- Vacuum sources are experimental and tested only with local simulators; [Valetudo research](docs/valetudo-candidate.md) records format and freshness boundaries.
 - No phone LiDAR, camera capture, occupancy-grid segmentation, UI, cloud service, navigation, or model-controlled polling.
 - Exact state equality is used for deduplication. No movement threshold or token-savings claim is implied; a physical source may need a separately tested noise policy.
 
@@ -101,3 +179,5 @@ fields, so this is not a guarantee of isolation from every descendant.
 - [Codex MCP configuration](https://developers.openai.com/codex/mcp/)
 - [Codex hooks](https://developers.openai.com/codex/hooks/)
 - [Official MCP Python SDK](https://py.sdk.modelcontextprotocol.io/)
+- [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/)
+- [Xiaomi Cloud Map Extractor camera attributes, pinned source](https://github.com/PiotrMachowski/Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor/blob/62285a755a13a9e1178a8e76f75830bce320eea5/custom_components/xiaomi_cloud_map_extractor/camera.py)

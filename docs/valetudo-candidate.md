@@ -1,8 +1,8 @@
 # Valetudo Adapter Candidate
 
-Status: research and preliminary offline parsing. No Valetudo adapter is implemented or enabled. The first
-release remains simulator-only; no robot, broker, account, or user map is needed
-to run it.
+Status: an experimental read-only HTTP source and partial parser are implemented.
+They have been tested with a synthetic local HTTP simulator, not a physical
+robot. No robot, broker, account, or user map is needed to run the simulator.
 
 ## Why This Candidate
 
@@ -40,7 +40,8 @@ target, not a promise of compatibility with any particular installed release.
 
 ## Proposed Boundary
 
-The following is a proposal for a future read-only adapter, not current behavior:
+The following describes the intended boundary; not all points are implemented
+or validated on hardware:
 
 1. Treat map bytes and labels as untrusted, potentially sensitive home data.
    Bound network response and decompressed sizes and validate structured input
