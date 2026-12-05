@@ -255,6 +255,16 @@ may remain marked `processing`; automatic recovery is not implemented. Hook
 delivery is not atomic with stdout, so a crash or concurrent hooks may repeat
 an event. None of this proves that an open Codex session or a model received it.
 
+When edges are insufficient, the explicit MCP tool
+`get_synthetic_camera_reconstruction(event_id)` returns a typed PNG and a
+text provenance block for a ready synthetic event. It makes a new 48-by-32
+synthetic drawing from the saved coordinates using the current renderer; it is
+not a saved historical image and equality to an earlier drawing is unknown.
+It does not access a camera or persist PNG bytes. A client may forward the image
+and position metadata to a remote model provider; whether it does so and whether
+the model sees image content depend on the configured client. The text hook does
+not automatically attach this image.
+
 This mode never accesses a phone camera. A real Redmi 9 adapter, permissions,
 transport, live timing and capture on a physical device remain future work.
 To run a fully isolated six-observation route without configuring a source or

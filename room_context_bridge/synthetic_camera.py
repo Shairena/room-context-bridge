@@ -18,9 +18,14 @@ EDGE_THRESHOLD = 32
 
 def capture_synthetic_frame(state: RoomState) -> bytes:
     """Draw a synthetic perspective-like frame; no camera is accessed."""
+    return render_synthetic_frame(state.pose.x_m, state.pose.y_m)
+
+
+def render_synthetic_frame(x_m: float, y_m: float) -> bytes:
+    """Create a fresh synthetic rendering for coordinates, not a stored frame."""
     from PIL import Image, ImageDraw
 
-    seed = sha256(f"{state.pose.x_m!r},{state.pose.y_m!r}".encode("ascii")).digest()[0]
+    seed = sha256(f"{x_m!r},{y_m!r}".encode("ascii")).digest()[0]
     offset = seed % 12
     image = Image.new("RGB", (48, 32), (180, 200, 210))
     draw = ImageDraw.Draw(image)

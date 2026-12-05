@@ -41,7 +41,10 @@ States: pending, in progress, completed, negative result, blocked.
 Stage 3. Map conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
 synthetic comparison independently verified on `ad335fa` (probe exit 0).
-Further comparison and the image fallback decision remain. Real
+An explicit typed-image fallback for synthetic reconstructions passed 43/43
+independent scoped tests at `1c76f61`; integration and publication are pending.
+It renders a new image rather than recovering the original, and does not prove
+delivery to a model. Further comparison remains. Real
 phone-camera integration is not yet implemented. Android/image-processing
 sources were researched below.
 

@@ -8,6 +8,7 @@ from datetime import datetime
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Image
+from mcp_types import ImageContent, TextContent
 
 from .home_assistant import read_home_assistant, read_home_assistant_image
 from .home_assistant_grid import CalibrationError, home_assistant_room_state, parse_settings
@@ -85,6 +86,27 @@ def get_synthetic_camera_event(event_id: int) -> str:
     store = _store()
     camera = store.synthetic_camera_event(event_id) if store else None
     return json.dumps({"available": camera is not None, "event": camera}, separators=(",", ":"))
+
+
+@mcp.tool(structured_output=False)
+def get_synthetic_camera_reconstruction(event_id: int) -> list[TextContent | ImageContent]:
+    """Explicitly render a new synthetic image for a ready event, never a saved frame."""
+    from .synthetic_camera import render_synthetic_frame
+
+    store = _store()
+    if store is None:
+        raise ValueError("synthetic_event_unavailable")
+    event = store.synthetic_camera_event(event_id)
+    if event is None or event["status"] != "ready":
+        raise ValueError("synthetic_event_unavailable")
+    trigger = event["trigger"]
+    data = render_synthetic_frame(trigger["x_m"], trigger["y_m"])
+    note = json.dumps({"event_id": event_id, "kind": "synthetic_reconstruction",
+                       "historical_frame_match": "unknown", "physical_camera": False,
+                       "frame_key_vs_current": event["frame_key_vs_current"],
+                       "physical_frame_match": "unknown",
+                       "trigger": trigger}, separators=(",", ":"))
+    return [TextContent(type="text", text=note), Image(data=data, format="png").to_image_content()]
 
 
 @mcp.tool()
