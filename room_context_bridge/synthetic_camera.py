@@ -1,0 +1,68 @@
+"""Synthetic camera frames and a compact, explicitly non-semantic edge view."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from hashlib import sha256
+from io import BytesIO
+
+from .home_assistant import validate_still_image
+from .models import RoomState
+from .storage import StateStore
+
+MAX_EVENTS_PER_REFRESH = 16
+EDGE_WIDTH = 18
+EDGE_HEIGHT = 12
+EDGE_THRESHOLD = 32
+
+
+def capture_synthetic_frame(state: RoomState) -> bytes:
+    """Draw a synthetic perspective-like frame; no camera is accessed."""
+    from PIL import Image, ImageDraw
+
+    seed = sha256(f"{state.pose.x_m!r},{state.pose.y_m!r}".encode("ascii")).digest()[0]
+    offset = seed % 12
+    image = Image.new("RGB", (48, 32), (180, 200, 210))
+    draw = ImageDraw.Draw(image)
+    draw.line(((0, 21), (48, 21)), fill=(75, 90, 90), width=2)
+    draw.line(((0, 31), (15, 21)), fill=(90, 80, 70), width=1)
+    draw.line(((47, 31), (33, 21)), fill=(90, 80, 70), width=1)
+    draw.rectangle((8 + offset, 7, 18 + offset, 20), outline=(40, 45, 50), width=2)
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+def edge_text(image_bytes: bytes) -> str:
+    """Return contrast edges only; this does not recognize objects or anonymize."""
+    from PIL import Image, ImageFilter
+
+    validate_still_image(image_bytes, "image/png", max_pixels=4_000_000)
+    with Image.open(BytesIO(image_bytes), formats=["PNG"]) as image:
+        reduced = image.convert("L").resize((EDGE_WIDTH, EDGE_HEIGHT), Image.Resampling.LANCZOS)
+        edges = reduced.filter(ImageFilter.FIND_EDGES)
+        pixels = edges.load()
+        return "\n".join("".join("?" if x in {0, EDGE_WIDTH - 1} or y in {0, EDGE_HEIGHT - 1}
+                                 else "#" if pixels[x, y] >= EDGE_THRESHOLD else "."
+                                 for x in range(EDGE_WIDTH)) for y in range(EDGE_HEIGHT))
+
+
+def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthetic_frame) -> dict:
+    """Process a bounded batch; failures remain visible in the event record."""
+    ready = failed = 0
+    for _ in range(MAX_EVENTS_PER_REFRESH):
+        event = store.claim_synthetic_camera_event()
+        if event is None:
+            break
+        event_id, state = event
+        try:
+            frame = capture(state)
+            captured_at = datetime.now(timezone.utc)
+            edges = edge_text(frame)
+        except Exception:
+            store.finish_synthetic_camera_event(event_id, edges=None, captured_at=None)
+            failed += 1
+        else:
+            store.finish_synthetic_camera_event(event_id, edges=edges, captured_at=captured_at)
+            ready += 1
+    return {"ready": ready, "failed": failed, "remaining": store.pending_synthetic_camera_events()}

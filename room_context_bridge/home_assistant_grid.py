@@ -269,7 +269,8 @@ def home_assistant_room_state(reading: dict, image_bytes: bytes,
         if not math.isfinite(mapped_x) or not math.isfinite(mapped_y):
             raise ValueError
         observed_at = datetime.fromisoformat(reading["received_at"])
-        room_map = RoomMap("home-assistant-grid", source, (), (), grid, "unknown", "separate_unknown")
+        matrix_id = sha256(json.dumps(settings.pose_to_m, separators=(",", ":")).encode("ascii")).hexdigest()
+        room_map = RoomMap("home-assistant-grid", source, (), (), grid, "unknown", "separate_unknown", matrix_id)
         pose = Pose(mapped_x, mapped_y, None, "unknown", source, observed_at, "received")
         return RoomState(room_map, pose, None)
     except PaletteError:

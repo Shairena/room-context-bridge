@@ -22,10 +22,13 @@ from room_context_bridge.home_assistant import read_home_assistant
 from room_context_bridge.home_assistant_grid import (
     CalibrationError, DecodeError, MapCalibration, MapPalette, Override,
     PaletteEntry, PaletteError, _Pixels, apply_overrides, image_bytes_to_grid,
-    pixels_to_grid,
+    pixels_to_grid, home_assistant_room_state, parse_settings,
 )
 from room_context_bridge.vacuum_sources import VacuumSourceError
 from room_context_bridge.models import Pose, RoomMap, RoomState
+from room_context_bridge.storage import StateStore
+from room_context_bridge.synthetic_camera import process_synthetic_camera_events
+from dataclasses import replace
 from datetime import datetime, timezone
 
 FLOOR = (255, 255, 255)
@@ -186,6 +189,61 @@ def _synthetic_map():
     return output.getvalue()
 
 
+class CalibrationCameraTests(unittest.TestCase):
+    def test_equivalent_number_representations_have_distinct_keys(self):
+        settings = _settings()
+        reading = {"position": {"x": 1, "y": 0}, "received_at": "2026-01-01T00:00:00+00:00"}
+        settings["pose_to_m"] = [1, 0, 0, 0, 1, 0]
+        integer = home_assistant_room_state(reading, _synthetic_map(), parse_settings(json.dumps(settings)), source="simulated")
+        settings["pose_to_m"] = [1.0, 0, 0, 0, 1, 0]
+        floating = home_assistant_room_state(reading, _synthetic_map(), parse_settings(json.dumps(settings)), source="simulated")
+        self.assertEqual(integer.pose.x_m, floating.pose.x_m)
+        self.assertNotEqual(integer.room_map.position_transform_id, floating.room_map.position_transform_id)
+
+    def test_large_distinct_integer_transforms_remain_distinct(self):
+        settings = _settings()
+        reading = {"position": {"x": 1, "y": 0}, "received_at": "2026-01-01T00:00:00+00:00"}
+        states = []
+        for value in (9007199254740992, 9007199254740993):
+            settings["pose_to_m"] = [value, 0, 0, 0, 1, 0]
+            states.append(home_assistant_room_state(reading, _synthetic_map(), parse_settings(json.dumps(settings)), source="simulated"))
+        self.assertNotEqual(states[0].pose.x_m, states[1].pose.x_m)
+        self.assertNotEqual(states[0].room_map.position_transform_id, states[1].room_map.position_transform_id)
+
+    def test_changed_transform_and_legacy_state_are_not_motion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = StateStore(Path(directory) / "state.sqlite3")
+            settings = _settings()
+            settings["pose_to_m"] = [1, 0, 0, 0, 1, 0]
+            reading = {"position": {"x": 0.5, "y": 0.5}, "received_at": "2026-01-01T00:00:00+00:00"}
+            first = home_assistant_room_state(reading, _synthetic_map(), parse_settings(json.dumps(settings)), source="simulated")
+            store.record(first, queue_synthetic_camera=True)
+            settings["pose_to_m"] = [1, 0, 1, 0, 1, 0]
+            reading["received_at"] = "2026-01-01T00:00:01+00:00"
+            second = home_assistant_room_state(reading, _synthetic_map(), parse_settings(json.dumps(settings)), source="simulated")
+            self.assertEqual((first.pose.x_m, second.pose.x_m), (0.5, 1.5))
+            self.assertNotEqual(first.room_map.position_transform_id, second.room_map.position_transform_id)
+            store.record(second, queue_synthetic_camera=True)
+            self.assertEqual(store.synthetic_camera_event(2)["status"], "frame_changed")
+            self.assertEqual(process_synthetic_camera_events(store)["ready"], 0)
+            same_frame = replace(second, pose=replace(second.pose, x_m=2.0,
+                                 observed_at=datetime.fromisoformat("2026-01-01T00:00:02+00:00")))
+            store.record(same_frame, queue_synthetic_camera=True)
+            self.assertEqual(store.synthetic_camera_event(3)["status"], "pending")
+            self.assertEqual(process_synthetic_camera_events(store)["ready"], 1)
+            settings["pose_to_m"] = [1, 0, 0, 0, 1, 0]
+            reading["received_at"] = "2026-01-01T00:00:03+00:00"
+            recalibrated = home_assistant_room_state(reading, _synthetic_map(), parse_settings(json.dumps(settings)), source="simulated")
+            store.record(recalibrated, queue_synthetic_camera=True)
+            self.assertEqual(store.synthetic_camera_event(3)["frame_key_vs_current"], "different")
+            legacy = replace(recalibrated, room_map=replace(recalibrated.room_map, position_transform_id=None),
+                             pose=replace(recalibrated.pose, x_m=2.5, observed_at=datetime.fromisoformat("2026-01-01T00:00:04+00:00")))
+            store.record(legacy, queue_synthetic_camera=True)
+            self.assertEqual(store.synthetic_camera_event(5)["status"], "frame_changed")
+            self.assertEqual(store.synthetic_camera_event(3)["frame_key_vs_current"], "unknown")
+            self.assertNotIn("position_transform_id", legacy.to_dict()["map"])
+
+
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.server.requests.append((self.command, self.path))
@@ -222,6 +280,13 @@ class HomeAssistantGridIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["reason"], "home_assistant_grid_configuration_required")
         read.assert_not_called()
 
+    async def test_unknown_camera_source_does_not_read(self):
+        env = {"ROOM_CONTEXT_VACUUM_SOURCE": "home_assistant", "ROOM_CONTEXT_CAMERA_SOURCE": "redmi"}
+        with patch.dict(os.environ, env, clear=True), patch.object(mcp_server, "read_home_assistant") as read:
+            result = json.loads(mcp_server.refresh_vacuum_state())
+        self.assertEqual(result["reason"], "unsupported_camera_source")
+        read.assert_not_called()
+
     async def test_invalid_or_singular_calibration_does_not_read(self):
         for matrix in ([1, 0, 0, 0, 0, 0], [1, 0, 0, 0, float("nan"), 0]):
             settings = _settings()
@@ -245,7 +310,8 @@ class HomeAssistantGridIntegrationTests(unittest.IsolatedAsyncioTestCase):
             env.update({"LOCALAPPDATA": directory, "ROOM_CONTEXT_VACUUM_SOURCE": "home_assistant",
                         "ROOM_CONTEXT_HA_ID": "simulated", "ROOM_CONTEXT_HA_URL": self.url,
                         "ROOM_CONTEXT_HA_ENTITY": "camera.synthetic_map", "ROOM_CONTEXT_HA_TOKEN": "synthetic-token",
-                        "ROOM_CONTEXT_HA_GRID_SETTINGS": json.dumps(_settings())})
+                        "ROOM_CONTEXT_HA_GRID_SETTINGS": json.dumps(_settings()),
+                        "ROOM_CONTEXT_CAMERA_SOURCE": "synthetic"})
             root = str(Path(__file__).resolve().parents[1])
             params = StdioServerParameters(command=sys.executable, args=["-B", "-m", "room_context_bridge.mcp_server"],
                                            cwd=root, env=env)
@@ -266,23 +332,29 @@ class HomeAssistantGridIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
                 initial = hook()
                 self.assertIn("[ROOM_GRID] cell=0.5m", initial)
+                self.assertNotIn("[SYNTHETIC_CAMERA]", initial)
                 self.assertIn("col=1 row=1 underlying=.", initial)
                 self.assertIn("heading=unknown quality=unknown", initial)
-                self.assertIn("[IMAGE_POSITION] separate reads; measurement times and alignment unknown", initial)
-                self.assertIn("@ is from the separate position, not verified in the image", initial)
-                self.assertIn("[IMAGE_GRID] configured color palette; geometry and passability unverified", initial)
+                self.assertIn("[IMAGE_POSITION] separate image/position reads; source times/alignment unknown", initial)
+                self.assertIn("@ not verified in image", initial)
+                self.assertIn("[IMAGE_GRID] configured palette; geometry/passability unverified", initial)
                 self.server.state["attributes"]["vacuum_position"]["x"] = 100
                 result = await client.call_tool("refresh_vacuum_state", {})
                 self.assertTrue(json.loads(result.content[0].text)["changed"])
+                self.assertEqual(json.loads(result.content[0].text)["synthetic_camera"]["ready"], 1)
                 update = hook()
                 self.assertIn("x=1m y=1m", update)
                 self.assertIn("[PREVIOUS_DISTINCT_POSITION] x=0.5m y=1m", update)
-                self.assertEqual(update.count("received_at="), 2)
+                self.assertEqual(update.count("received_at="), 3, msg=update)
                 self.assertNotIn("[ROOM_GRID]", update)
-                self.assertIn("[IMAGE_POSITION] separate reads; measurement times and alignment unknown", update)
-                self.assertIn("[IMAGE_GRID] configured color palette; geometry and passability unverified", update)
+                self.assertIn("[IMAGE_POSITION] separate image/position reads; source times/alignment unknown", update)
+                self.assertIn("[IMAGE_GRID] configured palette; geometry/passability unverified", update)
+                self.assertIn("[SYNTHETIC_CAMERA] trigger=(1,1)m", update)
+                self.assertIn("#=contrast edge", update)
+                self.assertIn("not object labels; content may be sensitive", update)
                 result = await client.call_tool("refresh_vacuum_state", {})
                 self.assertFalse(json.loads(result.content[0].text)["changed"])
+                self.assertEqual(json.loads(result.content[0].text)["synthetic_camera"]["ready"], 0)
                 self.assertIsNone(hook())
             self.assertEqual(len(self.server.requests), 6)
 

@@ -114,6 +114,7 @@ class RoomMap:
     layout: GridLayout | None = None
     connectivity: str | None = None
     image_position_alignment: str | None = None
+    position_transform_id: str | None = None
 
     def __post_init__(self) -> None:
         _require_id(self.id, "map id")
@@ -124,6 +125,9 @@ class RoomMap:
             raise ValueError("connectivity must be unknown or omitted")
         if self.image_position_alignment not in {None, "separate_unknown"}:
             raise ValueError("image position alignment must be separate_unknown or omitted")
+        if self.position_transform_id is not None and (not isinstance(self.position_transform_id, str)
+                                                       or not re.fullmatch(r"[0-9a-f]{64}", self.position_transform_id)):
+            raise ValueError("position transform id must be a SHA-256 digest")
         object.__setattr__(self, "nodes", tuple(self.nodes))
         object.__setattr__(self, "edges", tuple(self.edges))
         node_ids = [node.id for node in self.nodes]
@@ -206,6 +210,8 @@ class RoomState:
             value["map"]["connectivity"] = self.room_map.connectivity
         if self.room_map.image_position_alignment is not None:
             value["map"]["image_position_alignment"] = self.room_map.image_position_alignment
+        if self.room_map.position_transform_id is not None:
+            value["map"]["position_transform_id"] = self.room_map.position_transform_id
         if self.pose.time_basis != "observed":
             value["pose"]["time_basis"] = self.pose.time_basis
         return value
@@ -225,6 +231,7 @@ class RoomState:
                 layout=layout,
                 connectivity=map_data.get("connectivity"),
                 image_position_alignment=map_data.get("image_position_alignment"),
+                position_transform_id=map_data.get("position_transform_id"),
             )
             pose = Pose(
                 x_m=pose_data["x_m"],

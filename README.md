@@ -51,7 +51,7 @@ args = ["-m", "room_context_bridge.mcp_server"]
 cwd = "C:/path/to/room-context-bridge"
 ```
 
-The server exposes `get_current_state`, `get_room_map`, `get_movement_history`, `get_vacuum_observation`, `get_vacuum_map_image`, and `refresh_vacuum_state`. Only `refresh_vacuum_state` writes the local room-state database; no tool sends movement commands, edits chat messages, or accepts a database path from tool arguments.
+The server exposes `get_current_state`, `get_room_map`, `get_movement_history`, `get_vacuum_observation`, `get_vacuum_map_image`, `refresh_vacuum_state`, and `get_synthetic_camera_event`. Only `refresh_vacuum_state` writes the local room-state database; no tool sends movement commands, edits chat messages, or accepts a database path from tool arguments.
 
 ## Read a vacuum on demand
 
@@ -209,6 +209,64 @@ not a copy. A moving icon, changed colors, or JPEG artifacts can alter the grid
 and cause the full map to be emitted again; overlays are not silently erased.
 Real Xiaomi/Home Assistant compatibility is not established.
 
+## Synthetic Camera Events
+
+For simulator-only experiments, explicitly set `ROOM_CONTEXT_CAMERA_SOURCE=synthetic`
+in the MCP server environment. A successful `refresh_vacuum_state` then queues
+a synthetic frame when reported `(x,y)` changes between comparable frames; the
+first position, duplicate coordinates, heading-only and map-only changes do not
+trigger a capture. When coordinates differ, a changed or unknown coordinate
+frame and lost position are reported as unavailable, not treated as proven
+physical movement. If coordinates are identical, no event is created even when
+the frame changes; equal numbers alone do not prove the device did not move.
+State and capture request are committed in one SQLite transaction.
+For Home Assistant, the state stores a SHA-256 identifier of the configured
+position transform, not its coefficients. It is exposed with map data and is
+not a secret or an anonymization guarantee. Older states without the identifier
+cannot establish frame compatibility for camera events. Numerically equivalent
+integer and floating-point coefficients can produce different identifiers, so
+changing their representation may conservatively suppress a frame.
+
+The synthetic renderer creates a small generated image; Pillow's edge filter
+produces an 18-by-12 text view. `#` marks a contrast edge, `.` means no strong
+edge, and `?` is not assessed. These are not object labels, a map, an estimate
+of camera location, or anonymization. Even edge representations can reveal
+private content. The simulator stores only text edges, event status and times,
+not the generated image bytes. They remain in the local database until removed.
+Removing `ROOM_CONTEXT_CAMERA_SOURCE` stops new events, but does not erase
+previous events or prevent a configured hook from delivering them.
+
+The triggering position time and synthetic generation time are separate clocks:
+their ordering is unverified, and a synthetic route can be ahead of wall time. A
+configured hook emits queued results on later hook events, one at a time per
+session; it does not start a model turn or background polling. Event configuration
+keys are compared to the state shown in that hook as `frame_key_vs_current`,
+marked `same`, `different`, or `unknown`; physical frame agreement is not
+verified, and this does not establish image alignment.
+The explicit retrieval tool compares against the then-current state. Pending, failed
+or incompatible events are explicitly marked. If a result is too large for
+the camera update budget of 1280 UTF-8 bytes, the context reports its event ID
+and `get_synthetic_camera_event` can retrieve the stored text edges. If the
+initial map leaves insufficient room, the event is retried on a later prompt.
+A stalled event can be deferred so later events
+are not blocked, and is delivered if it later completes. Interrupted workers
+may remain marked `processing`; automatic recovery is not implemented. Hook
+delivery is not atomic with stdout, so a crash or concurrent hooks may repeat
+an event. None of this proves that an open Codex session or a model received it.
+
+This mode never accesses a phone camera. A real Redmi 9 adapter, permissions,
+transport, live timing and capture on a physical device remain future work.
+To run a fully isolated six-observation route without configuring a source or
+using the normal state database:
+
+```powershell
+& .\.venv\Scripts\python.exe -B -m room_context_bridge.synthetic_camera_demo
+```
+
+The demo creates a temporary database and removes it when finished; all frames
+are generated images. It reports the synthetic contexts, not actual delivery to
+a model or chat.
+
 For development, `node --test tests/test_miio_client.cjs tests/test_miio_simulator.cjs`
 uses a synthetic loopback miIO device. The simulator uses the same miIO packet
 library as the client, so it is not an independent hardware compatibility test.
@@ -275,7 +333,7 @@ fields, so this is not a guarantee of isolation from every descendant.
 ## Deliberate limits
 
 - Vacuum sources are experimental and tested only with local simulators; [Valetudo research](docs/valetudo-candidate.md) records format and freshness boundaries.
-- No phone LiDAR, camera capture, occupancy-grid segmentation, UI, cloud service, navigation, or model-controlled polling.
+- No real phone LiDAR or camera capture, navigation, or background polling.
 - Exact state equality is used for deduplication. No movement threshold or token-savings claim is implied; a physical source may need a separately tested noise policy.
 
 ## References

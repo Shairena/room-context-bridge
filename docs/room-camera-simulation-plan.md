@@ -12,13 +12,15 @@ devices, live maps, credentials, or the user's existing state during simulation.
 
 States: pending, in progress, completed, negative result, blocked.
 
-1. **in progress** — Baseline and map converter. Owner: Luna; active goal:
-   simulator-backed room/camera context; worktree:
-   `C:/Users/lalel/.codex/worktrees/camera-context-simulation/room-context-bridge`.
-   Recheck the existing bridge in an isolated export; integrate the collaborating
-   chat's image-to-grid code after reviewing its calibration, palette, boundaries,
-   image validation, and tests. Completion requires synthetic tests and review.
-2. **pending** — Camera pipeline. On each accepted changed-position event,
+1. **completed** — Baseline and map converter. `bf3b8ad` baseline passed
+   56 Python and 5 Node tests. The collaborating chat's image-to-grid prototype
+   was adapted and integrated as `84bc184`, with 56/56 independent scoped tests.
+   Published snapshot `a0d1d43` has the same tree. Real devices, live model
+   delivery and real HA calibration were not tested.
+2. **in progress** — Camera pipeline. Owner: Luna; active goal: simulator-backed
+   room/camera context; worktree:
+   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
+   On each accepted changed-position event,
    request a frame from a synthetic source, correlate it with position and time,
    and prepare bounded output. Unchanged positions must not trigger captures;
    unavailable frames and failures must remain explicit. Completion requires an
@@ -36,19 +38,19 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Stage 1. Independent baseline at `bf3b8ad` passed 56 Python and 5 Node tests
-on synthetic sources. The collaborating chat supplied a converter prototype;
-the adapted code and synthetic Home Assistant-to-hook path passed an independent
-42/42 scoped test on `7f105bc`. Subsequent source-provenance, image-boundary,
-and bounded-work fixes are under review and not yet independently accepted.
-Phone-camera integration is not yet implemented. Android/image-processing
-sources were researched below.
+Stage 2. Map conversion was integrated and published; camera events and
+synthetic frame rendering are in progress. Frozen `39735cc` passed 87/87
+independent Python tests, but a separate review found that changed HA position
+calibration could be mistaken for movement. A fix and clock/opt-out clarifications
+are pending independent review and integration. Real phone-camera integration
+is not yet implemented. Android/image-processing sources were researched below.
 
 ## Next
 
-Integrate and verify the converter, then implement the synthetic camera event
-path. Existing hooks cannot attach images directly; a text or MCP image path
-must be tested without claiming that a model has received live data.
+Finish the synthetic camera event path and its independent verification. Existing
+hooks cannot attach images directly; test text output without claiming that a
+model has received live data. Then compare representation sizes and information
+loss on synthetic fixtures.
 
 ## Research Notes
 
@@ -62,6 +64,10 @@ must be tested without claiming that a model has received live data.
   (accessed 2026-12-05).
 - Edge contours can be approximated as polygons, but they are not semantic
   object labels: https://docs.opencv.org/4.x/da/d0c/tutorial_bounding_rects_circles.html
+  (accessed 2026-12-05).
+- The installed Pillow dependency offers `FIND_EDGES`; its output is a contrast
+  image, not object recognition or anonymization:
+  https://pillow.readthedocs.io/en/stable/reference/ImageFilter.html
   (accessed 2026-12-05).
 - Vision input costs depend on the model, dimensions, and detail level:
   https://developers.openai.com/api/docs/guides/images-vision

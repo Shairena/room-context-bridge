@@ -7,6 +7,7 @@ from .models import RoomState
 
 
 MAX_CONTEXT_BYTES = 1024
+MAX_CAMERA_CONTEXT_BYTES = 1280
 MAX_MAP_CONTEXT_BYTES = 2048
 _TRUNCATION_MARK = "…[truncated]"
 
@@ -27,7 +28,7 @@ def _truncate_utf8(text: str, max_bytes: int) -> str:
 
 def render_context(
     state: RoomState, *, include_map: bool = False, previous: RoomState | None = None,
-    max_bytes: int = MAX_CONTEXT_BYTES
+    camera_text: str | None = None, max_bytes: int = MAX_CONTEXT_BYTES
 ) -> str:
     synthetic = state.pose.source == "synthetic" or state.room_map.source == "synthetic"
     label = "[SYNTHETIC ROOM]" if synthetic else "[ROOM]"
@@ -41,10 +42,9 @@ def render_context(
         f"source={state.pose.source} {time_key}={state.pose.observed_at.isoformat()}"
     )
     if state.room_map.image_position_alignment == "separate_unknown":
-        state_text += ("\n[IMAGE_POSITION] separate reads; measurement times and alignment unknown; "
-                       "@ is from the separate position, not verified in the image")
-        state_text += ("\n[IMAGE_GRID] configured color palette; geometry and passability unverified; "
-                       "unknown or mixed pixels are ?")
+        state_text += ("\n[IMAGE_POSITION] separate image/position reads; source times/alignment unknown; "
+                       "@ not verified in image")
+        state_text += "\n[IMAGE_GRID] configured palette; geometry/passability unverified; ?=unknown or mixed"
     if (previous is not None and previous.map_fingerprint() == state.map_fingerprint()
             and previous.pose.source == state.pose.source
             and previous.pose.observed_at < state.pose.observed_at):
@@ -113,5 +113,11 @@ def render_context(
             state_text = candidate
         else:
             state_text += "\n[ROOM_MAP_OMITTED] exceeds context limit; use get_room_map"
+    if camera_text:
+        candidate = state_text + "\n" + camera_text
+        if len(candidate.encode("utf-8")) <= max_bytes:
+            state_text = candidate
+        else:
+            state_text += "\n[CAMERA_OMITTED] exceeds context limit"
     text = state_text
     return _truncate_utf8(text, max_bytes)

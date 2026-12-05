@@ -32,6 +32,26 @@ CREATE TABLE IF NOT EXISTS hook_delivery (
 );
 """
 
+_CAMERA_SCHEMA = ("""
+CREATE TABLE IF NOT EXISTS synthetic_camera_events (
+    history_id INTEGER PRIMARY KEY,
+    status TEXT NOT NULL,
+    captured_at TEXT,
+    edges TEXT
+)
+""", """
+CREATE TABLE IF NOT EXISTS synthetic_camera_delivery (
+    session_id TEXT PRIMARY KEY,
+    history_id INTEGER NOT NULL
+)
+""", """
+CREATE TABLE IF NOT EXISTS synthetic_camera_deferred (
+    session_id TEXT NOT NULL,
+    history_id INTEGER NOT NULL,
+    PRIMARY KEY (session_id, history_id)
+)
+""")
+
 
 class StaleObservationError(ValueError):
     """The observation predates the current state."""
@@ -47,6 +67,26 @@ def _timestamp(value: datetime) -> str:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("history timestamps must include a timezone")
     return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _frame_key(state: RoomState) -> tuple | None:
+    layout = state.room_map.layout
+    if layout is None:
+        return None
+    if (state.room_map.id == "home-assistant-grid" or state.room_map.image_position_alignment == "separate_unknown") and state.room_map.position_transform_id is None:
+        return None
+    return (state.room_map.id, state.room_map.source, state.pose.source,
+            state.room_map.position_transform_id,
+            layout.cell_size_m, layout.origin_x_m, layout.origin_y_m,
+            len(layout.rows), len(layout.rows[0]), layout.y_boundary, layout.outer_boundary)
+
+
+def _frame_relation(trigger: RoomState, current: RoomState | None) -> str:
+    previous_key = _frame_key(trigger)
+    current_key = _frame_key(current) if current is not None else None
+    if previous_key is None or current_key is None:
+        return "unknown"
+    return "same" if previous_key == current_key else "different"
 
 
 class StateStore:
@@ -76,17 +116,29 @@ class StateStore:
         finally:
             connection.close()
 
-    def record(self, state: RoomState) -> bool:
+    def record(self, state: RoomState, *, queue_synthetic_camera: bool = False) -> bool:
+        if type(queue_synthetic_camera) is not bool:
+            raise ValueError("queue_synthetic_camera must be boolean")
         state_json = json.dumps(
             state.to_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":")
         )
         changed_at = _timestamp(state.pose.observed_at)
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            if queue_synthetic_camera:
+                existed = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_events'").fetchone()
+                for schema in _CAMERA_SCHEMA:
+                    connection.execute(schema)
+                if not existed:
+                    connection.execute(
+                        "INSERT OR IGNORE INTO synthetic_camera_delivery(session_id, history_id) "
+                        "SELECT session_id, COALESCE((SELECT MAX(id) FROM movement_history), 0) FROM hook_delivery"
+                    )
             current = connection.execute(
                 "SELECT fingerprint, state_json FROM current_state WHERE singleton = 1"
             ).fetchone()
             fingerprint = state.fingerprint()
+            previous = None
             if current is not None:
                 previous = RoomState.from_dict(json.loads(current["state_json"]))
                 if state.pose.observed_at < previous.pose.observed_at:
@@ -100,10 +152,17 @@ class StateStore:
                     return False
                 if state.pose.observed_at == previous.pose.observed_at:
                     raise ValueError("different states cannot share an observation timestamp")
-            connection.execute(
+            cursor = connection.execute(
                 "INSERT INTO movement_history(changed_at, state_json) VALUES(?, ?)",
                 (changed_at, state_json),
             )
+            if (queue_synthetic_camera and previous is not None
+                    and (previous.pose.x_m, previous.pose.y_m) != (state.pose.x_m, state.pose.y_m)):
+                compatible = _frame_key(previous) is not None and _frame_key(previous) == _frame_key(state)
+                lost = "lost" in {previous.pose.quality, state.pose.quality}
+                status = "position_lost" if lost else "pending" if compatible else "frame_changed"
+                connection.execute("INSERT INTO synthetic_camera_events(history_id, status) VALUES(?, ?)",
+                                   (cursor.lastrowid, status))
             connection.execute(
                 "INSERT INTO current_state(singleton, fingerprint, state_json) VALUES(1, ?, ?) "
                 "ON CONFLICT(singleton) DO UPDATE SET "
@@ -112,6 +171,112 @@ class StateStore:
             )
             connection.commit()
         return True
+
+    def claim_synthetic_camera_event(self) -> tuple[int, RoomState] | None:
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_events'").fetchone()
+            if not exists:
+                return None
+            row = connection.execute(
+                "SELECT e.history_id, h.state_json FROM synthetic_camera_events e "
+                "JOIN movement_history h ON h.id=e.history_id WHERE e.status='pending' "
+                "ORDER BY e.history_id LIMIT 1"
+            ).fetchone()
+            if row is None:
+                return None
+            connection.execute("UPDATE synthetic_camera_events SET status='processing' WHERE history_id=?",
+                               (row["history_id"],))
+            return row["history_id"], RoomState.from_dict(json.loads(row["state_json"]))
+
+    def finish_synthetic_camera_event(self, event_id: int, *, edges: str | None,
+                                      captured_at: datetime | None) -> None:
+        if edges is not None and (not isinstance(edges, str) or len(edges) > 1024
+                                  or any(char not in ".#?\n" for char in edges)):
+            raise ValueError("invalid synthetic edge grid")
+        if (edges is None) != (captured_at is None):
+            raise ValueError("camera result needs both edges and capture time")
+        with self._connection() as connection:
+            cursor = connection.execute(
+                "UPDATE synthetic_camera_events SET status=?, captured_at=?, edges=? "
+                "WHERE history_id=? AND status='processing'",
+                ("failed" if edges is None else "ready", _timestamp(captured_at) if captured_at else None,
+                 edges, event_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("camera event is not processing")
+
+    def next_synthetic_camera_event(self, session_id: str, *, is_new_session: bool, current_state: RoomState) -> dict | None:
+        self.validate_session_id(session_id)
+        with self._connection() as connection:
+            exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_events'").fetchone()
+            if not exists:
+                return None
+            delivery = connection.execute("SELECT history_id FROM synthetic_camera_delivery WHERE session_id=?",
+                                          (session_id,)).fetchone()
+            last_id = delivery["history_id"] if delivery else 0
+            order = "DESC" if delivery is None and is_new_session else "ASC"
+            row = connection.execute(
+                "SELECT e.history_id, e.status, e.captured_at, e.edges, h.state_json, 0 AS later_exists, 1 AS is_deferred "
+                "FROM synthetic_camera_deferred d JOIN synthetic_camera_events e ON e.history_id=d.history_id "
+                "JOIN movement_history h ON h.id=e.history_id "
+                "WHERE d.session_id=? AND e.status NOT IN ('pending', 'processing') "
+                "ORDER BY e.history_id LIMIT 1", (session_id,)
+            ).fetchone()
+            if row is None:
+                row = connection.execute(
+                "SELECT e.history_id, e.status, e.captured_at, e.edges, h.state_json, 0 AS is_deferred, "
+                "EXISTS(SELECT 1 FROM synthetic_camera_events later WHERE later.history_id > e.history_id) AS later_exists "
+                "FROM synthetic_camera_events e JOIN movement_history h ON h.id=e.history_id "
+                f"WHERE e.history_id > ? ORDER BY e.history_id {order} LIMIT 1", (last_id,)
+                ).fetchone()
+            if row is None:
+                return None
+            event = dict(row)
+            state = RoomState.from_dict(json.loads(event.pop("state_json")))
+            event["frame_key_vs_current"] = _frame_relation(state, current_state)
+            event["trigger"] = {"x_m": state.pose.x_m, "y_m": state.pose.y_m,
+                                "at": state.pose.observed_at.isoformat(), "time_basis": state.pose.time_basis,
+                                "source": state.pose.source, "map_id": state.room_map.id}
+            event["capture_clock"] = "local_wall"
+            event["clock_relation"] = "unverified"
+            return event
+
+    def pending_synthetic_camera_events(self) -> int:
+        with self._connection() as connection:
+            exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_events'").fetchone()
+            if not exists:
+                return 0
+            row = connection.execute(
+                "SELECT COUNT(*) AS count FROM synthetic_camera_events WHERE status IN ('pending', 'processing')"
+            ).fetchone()
+            return row["count"]
+
+    def synthetic_camera_event(self, event_id: int) -> dict | None:
+        if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id <= 0:
+            raise ValueError("event_id must be a positive integer")
+        with self._connection() as connection:
+            exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_events'").fetchone()
+            if not exists:
+                return None
+            row = connection.execute(
+                "SELECT e.history_id, e.status, e.captured_at, e.edges, h.state_json "
+                "FROM synthetic_camera_events e JOIN movement_history h ON h.id=e.history_id "
+                "WHERE e.history_id=?", (event_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            event = dict(row)
+            state = RoomState.from_dict(json.loads(event.pop("state_json")))
+            current = connection.execute("SELECT state_json FROM current_state WHERE singleton = 1").fetchone()
+            current_state = RoomState.from_dict(json.loads(current["state_json"])) if current else None
+            event["frame_key_vs_current"] = _frame_relation(state, current_state)
+            event["trigger"] = {"x_m": state.pose.x_m, "y_m": state.pose.y_m,
+                                "at": state.pose.observed_at.isoformat(), "time_basis": state.pose.time_basis,
+                                "source": state.pose.source, "map_id": state.room_map.id}
+            event["capture_clock"] = "local_wall"
+            event["clock_relation"] = "unverified"
+            return event
 
     def current(self) -> RoomState | None:
         with self._connection() as connection:
@@ -174,7 +339,8 @@ class StateStore:
         return (row["fingerprint"], row["map_fingerprint"]) if row else None
 
     def mark_hook_emitted(
-        self, session_id: str, fingerprint: str, map_fingerprint: str
+        self, session_id: str, fingerprint: str, map_fingerprint: str,
+        camera_action: tuple[str, int] | None = None
     ) -> None:
         self.validate_session_id(session_id)
         if not all(isinstance(value, str) and value for value in (fingerprint, map_fingerprint)):
@@ -194,8 +360,30 @@ class StateStore:
                     _timestamp(datetime.now(timezone.utc)),
                 ),
             )
+            if camera_action is not None:
+                if (not isinstance(camera_action, tuple) or len(camera_action) != 2
+                        or camera_action[0] not in {"delivered", "deferred", "complete_deferred", "baseline"}
+                        or isinstance(camera_action[1], bool) or not isinstance(camera_action[1], int)
+                        or camera_action[1] < 0):
+                    raise ValueError("invalid camera action")
+                action, camera_event_id = camera_action
+                if action == "complete_deferred":
+                    connection.execute("DELETE FROM synthetic_camera_deferred WHERE session_id=? AND history_id=?",
+                                       (session_id, camera_event_id))
+                    return
+                connection.execute(
+                    "INSERT INTO synthetic_camera_delivery(session_id, history_id) VALUES(?, ?) "
+                    "ON CONFLICT(session_id) DO UPDATE SET history_id=MAX(history_id, excluded.history_id)",
+                    (session_id, camera_event_id),
+                )
+                if action == "deferred":
+                    connection.execute("INSERT OR IGNORE INTO synthetic_camera_deferred(session_id, history_id) VALUES(?, ?)",
+                                       (session_id, camera_event_id))
 
     def clear_hook_session(self, session_id: str) -> None:
         self.validate_session_id(session_id)
         with self._connection() as connection:
             connection.execute("DELETE FROM hook_delivery WHERE session_id = ?", (session_id,))
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_delivery'").fetchone():
+                connection.execute("DELETE FROM synthetic_camera_delivery WHERE session_id = ?", (session_id,))
+                connection.execute("DELETE FROM synthetic_camera_deferred WHERE session_id = ?", (session_id,))

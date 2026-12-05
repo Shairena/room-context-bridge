@@ -1,19 +1,20 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sqlite3
 import sys
 from pathlib import Path
 from typing import Any
 
-from .context import MAX_CONTEXT_BYTES, MAX_MAP_CONTEXT_BYTES, render_context
+from .context import MAX_CAMERA_CONTEXT_BYTES, MAX_CONTEXT_BYTES, MAX_MAP_CONTEXT_BYTES, render_context
 from .storage import StateStore, default_database_path
 
 
 def prepare_hook_output(
     event: dict[str, Any], store: StateStore
-) -> tuple[dict[str, Any] | None, tuple[str, str, str] | None]:
+) -> tuple[dict[str, Any] | None, tuple[str, str, str, tuple[str, int] | None] | None]:
     event_name = event.get("hook_event_name")
     session_id = event.get("session_id")
     if not isinstance(session_id, str) or not session_id:
@@ -30,7 +31,29 @@ def prepare_hook_output(
     fingerprint = state.fingerprint()
     map_fingerprint = state.map_fingerprint()
     previous = store.last_hook_fingerprints(session_id)
-    if event_name == "UserPromptSubmit" and previous and previous[0] == fingerprint:
+    camera = store.next_synthetic_camera_event(session_id, is_new_session=previous is None, current_state=state)
+    delivery_fingerprint = fingerprint
+    camera_text = None
+    if camera is not None:
+        payload = json.dumps(camera, sort_keys=True, separators=(",", ":"))
+        delivery_fingerprint = hashlib.sha256((fingerprint + payload).encode("utf-8")).hexdigest()
+        status = camera["status"]
+        trigger = camera["trigger"]
+        position = (f"trigger=({trigger['x_m']:.9g},{trigger['y_m']:.9g})m "
+                    f"{trigger['time_basis']}_at={trigger['at']} "
+                    f"source={trigger['source']} map={trigger['map_id']} frame_key_vs_current={camera['frame_key_vs_current']}")
+        if status == "ready":
+            camera_text = (f"[SYNTHETIC_CAMERA] {position}; event={camera['history_id']}; "
+                           f"generated_at={camera['captured_at']} local_wall; order/view/physical frame unknown; "
+                           "#=contrast edge, .=no strong edge, ?=unassessed; not object labels; content may be sensitive\n"
+                           + camera["edges"])
+        elif status in {"pending", "processing"} and camera["later_exists"]:
+            camera_text = (f"[SYNTHETIC_CAMERA] event={camera['history_id']} status={status}; "
+                           f"frame_key_vs_current={camera['frame_key_vs_current']}; physical frame unknown; deferred event available via get_synthetic_camera_event")
+        else:
+            camera_text = (f"[SYNTHETIC_CAMERA] {position}; event={camera['history_id']}; "
+                           f"physical frame unknown; status={status}; no frame available")
+    if event_name == "UserPromptSubmit" and previous and previous[0] == delivery_fingerprint:
         return None, None
     include_map = event_name == "SessionStart" or previous is None or previous[1] != map_fingerprint
     previous_position = None
@@ -44,16 +67,36 @@ def prepare_hook_output(
             if (candidate.pose.x_m, candidate.pose.y_m) != (state.pose.x_m, state.pose.y_m):
                 previous_position = candidate
                 break
+    terminal_camera = (camera is not None and
+                       (camera["status"] not in {"pending", "processing"} or bool(camera["later_exists"])))
+    if terminal_camera and camera_text:
+        movement_context = render_context(state, previous=previous_position, camera_text=camera_text,
+                                          max_bytes=MAX_CAMERA_CONTEXT_BYTES)
+        if "[CAMERA_OMITTED]" in movement_context:
+            camera_text = (f"[SYNTHETIC_CAMERA] event={camera['history_id']} exceeds context limit; "
+                           f"frame_key_vs_current={camera['frame_key_vs_current']}; physical frame unknown; stored edges available via get_synthetic_camera_event")
+    context = render_context(
+        state, include_map=include_map, previous=previous_position, camera_text=camera_text,
+        max_bytes=(MAX_MAP_CONTEXT_BYTES if include_map and state.room_map.layout else
+                   MAX_CAMERA_CONTEXT_BYTES if camera_text else MAX_CONTEXT_BYTES),
+    )
+    camera_emitted = (terminal_camera and "[CAMERA_OMITTED]" not in context
+                      and camera_text is not None and camera_text in context)
+    marker = fingerprint if terminal_camera else delivery_fingerprint
+    camera_action = None
+    if camera_emitted:
+        action = ("complete_deferred" if camera["is_deferred"] else
+                  "deferred" if camera["status"] in {"pending", "processing"} else "delivered")
+        camera_action = (action, camera["history_id"])
+    if camera is not None and previous is None and not camera_emitted:
+        camera_action = ("baseline", max(0, camera["history_id"] - 1))
     output = {
         "hookSpecificOutput": {
             "hookEventName": event_name,
-            "additionalContext": render_context(
-                state, include_map=include_map, previous=previous_position,
-                max_bytes=MAX_MAP_CONTEXT_BYTES if include_map and state.room_map.layout else MAX_CONTEXT_BYTES,
-            ),
+            "additionalContext": context,
         }
     }
-    return output, (session_id, fingerprint, map_fingerprint)
+    return output, (session_id, marker, map_fingerprint, camera_action)
 
 
 def build_hook_output(event: dict[str, Any], store: StateStore) -> dict[str, Any] | None:

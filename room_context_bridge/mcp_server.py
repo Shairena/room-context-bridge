@@ -80,6 +80,14 @@ def get_movement_history(since: str | None = None, limit: int = 50) -> str:
 
 
 @mcp.tool()
+def get_synthetic_camera_event(event_id: int) -> str:
+    """Return one stored synthetic edge event; this does not capture an image."""
+    store = _store()
+    camera = store.synthetic_camera_event(event_id) if store else None
+    return json.dumps({"available": camera is not None, "event": camera}, separators=(",", ":"))
+
+
+@mcp.tool()
 def get_vacuum_observation(include_map: bool = False) -> str:
     """Read the user-configured vacuum; missing fields remain unknown."""
     source = os.environ.get("ROOM_CONTEXT_VACUUM_SOURCE", "")
@@ -125,6 +133,9 @@ def get_vacuum_map_image() -> Image:
 def refresh_vacuum_state() -> str:
     """Fetch a configured map and append its explicitly calibrated local state."""
     source = os.environ.get("ROOM_CONTEXT_VACUUM_SOURCE")
+    camera_source = os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE", "")
+    if camera_source not in {"", "synthetic"}:
+        return json.dumps({"available": False, "reason": "unsupported_camera_source"})
     if source not in {"valetudo", "home_assistant"}:
         return json.dumps({"available": False, "reason": "configured_grid_source_required"})
     device_id = os.environ.get("ROOM_CONTEXT_VALETUDO_ID" if source == "valetudo" else "ROOM_CONTEXT_HA_ID", "")
@@ -147,14 +158,22 @@ def refresh_vacuum_state() -> str:
                 raise VacuumSourceError("home_assistant_position_unavailable")
             image, _ = read_home_assistant_image(url, entity, token)
             state = home_assistant_room_state(reading, image, settings, source="home-assistant." + device_id)
-        changed = StateStore().record(state)
+        store = StateStore()
+        changed = store.record(state, queue_synthetic_camera=(camera_source == "synthetic"))
     except VacuumSourceError as exc:
         return json.dumps({"available": False, "reason": str(exc)})
     except StaleObservationError:
         return json.dumps({"available": False, "reason": "vacuum_receipt_older_than_current_state"})
     except (OSError, sqlite3.Error, ValueError):
         return json.dumps({"available": False, "reason": "vacuum_state_write_failed"})
-    return json.dumps({"available": True, "changed": changed, "source": source, "time_basis": "received"})
+    result = {"available": True, "changed": changed, "source": source, "time_basis": "received"}
+    if camera_source == "synthetic":
+        try:
+            from .synthetic_camera import process_synthetic_camera_events
+            result["synthetic_camera"] = process_synthetic_camera_events(store)
+        except (OSError, sqlite3.Error, ValueError):
+            result["synthetic_camera"] = {"status": "worker_failed"}
+    return json.dumps(result)
 
 
 if __name__ == "__main__":
