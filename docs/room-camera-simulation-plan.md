@@ -232,6 +232,35 @@ Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
 
 ## Research Notes
 
+- Home Assistant documents an [Android IP Webcam integration](https://www.home-assistant.io/integrations/android_ip_webcam/)
+  using a separate Android app. Its documented setup starts a local MJPEG
+  stream when the user starts the app's server; this is not evidence that the
+  phone captures only when a movement event arrives. Compatibility, background
+  behavior, encryption and authentication for the user's phone and app version
+  have not been verified. A Home Assistant camera image request can return a
+  still image, but this alone does not establish when the frame was captured or
+  whether it was cached. See [Home Assistant camera image source](https://github.com/home-assistant/core/blob/dev/homeassistant/components/camera/__init__.py)
+  (moving `dev` branch, accessed 2026-12-05). The HA integration page displayed
+  version 2026.12.0 during independent review on 2026-12-06. The existing bridge camera-image reader has a 5-MiB
+  response cap; it is currently a map-image reader, not a phone integration.
+- The Companion [Camera Stream sensor](https://companion.home-assistant.io/docs/core/sensors/)
+  described in the cited iOS section is not evidence of an Android feature.
+  The user's choice of Home Assistant for the Xiaomi map does not by itself
+  select a phone-camera transport. Direct phone-to-PC transport would need its
+  own pairing, encrypted/authenticated channel and permission lifecycle; no
+  choice or real connection has yet been made (accessed 2026-12-05).
+- A local `experiments/slow_home_assistant_probe.py` run on 2026-12-06 used only
+  a loopback server and 26 synthetic bytes. The existing HA `_request` returned
+  after 6.06 seconds, and a repeat with a response assertion took 6.09 seconds,
+  despite its 5-second socket timeout when bytes arrived slowly. These runs
+  establish that this timeout is not a total response deadline; timings vary.
+  This does not test a real phone or Home Assistant.
+  Independent reproduction at `04efa8c` returned in 6.08 seconds (exit 0).
+  Python documents this timeout for blocking socket operations, not as a
+  total deadline: https://docs.python.org/3.12/library/urllib.request.html#urllib.request.urlopen
+  (accessed 2026-12-06). A future phone path needs a
+  total deadline and explicit cancellation/cleanup semantics; wrapping an
+  arbitrary blocking callback in a timed thread alone would not stop it.
 - Android camera access requires runtime permission and can have foreground
   service restrictions depending on the device and OS version:
   https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start

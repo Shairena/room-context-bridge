@@ -159,6 +159,10 @@ is not a measurement timestamp; position units, frame, heading direction,
 connectivity and freshness are unknown. Missing fields are not inferred.
 The camera image may be cached, and neither tool updates the stored room state
 or hook. This path has only been checked against a synthetic Home Assistant.
+The HA reader's five-second socket timeout is not a total response deadline:
+a synthetic slow-response probe exceeded five seconds while continuing to
+receive bytes. A slow source can therefore delay refresh and stopping the
+bridge longer than five seconds.
 
 For `refresh_vacuum_state` to convert a Home Assistant image into the stored
 grid, additionally set `ROOM_CONTEXT_HA_ID` to a stable non-secret identifier
