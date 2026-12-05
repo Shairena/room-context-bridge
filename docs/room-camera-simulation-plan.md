@@ -17,15 +17,15 @@ States: pending, in progress, completed, negative result, blocked.
    was adapted and integrated as `84bc184`, with 56/56 independent scoped tests.
    Published snapshot `a0d1d43` has the same tree. Real devices, live model
    delivery and real HA calibration were not tested.
-2. **in progress** — Camera pipeline. Owner: Luna; active goal: simulator-backed
-   room/camera context; worktree:
+2. **completed** — Synthetic camera pipeline. Installed `08dc124` and published
+   `a8a676b` share tree `e52b576`. Earlier frozen `39735cc` passed 87/87 Python
+   tests; final `08dc124` passed 62/62 independent targeted tests, including
+   synthetic HA/MCP/store/hook and a separate output-budget probe. These do not
+   prove live delivery, physical alignment, or real phone-camera operation.
+3. **in progress** — Representation research and evaluation. Owner: Luna;
+   active goal: simulator-backed room/camera context; worktree:
    `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
-   On each accepted changed-position event,
-   request a frame from a synthetic source, correlate it with position and time,
-   and prepare bounded output. Unchanged positions must not trigger captures;
-   unavailable frames and failures must remain explicit. Completion requires an
-   end-to-end synthetic map/movement/frame/context test.
-3. **pending** — Representation research and evaluation. Compare compact
+   Compare compact
    contours/text with resized images on synthetic fixtures, recording size,
    errors and information lost. Do not assert that edges identify objects or
    imply a fixed token cost. Preserve an explicitly chosen image fallback.
@@ -38,19 +38,16 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Stage 2. Map conversion was integrated and published; camera events and
-synthetic frame rendering are in progress. Frozen `39735cc` passed 87/87
-independent Python tests, but a separate review found that changed HA position
-calibration could be mistaken for movement. A fix and clock/opt-out clarifications
-are pending independent review and integration. Real phone-camera integration
-is not yet implemented. Android/image-processing sources were researched below.
+Stage 3. Map conversion and synthetic camera events are integrated and
+published; the comparison of representation fidelity and size remains. Real
+phone-camera integration is not yet implemented. Android/image-processing
+sources were researched below.
 
 ## Next
 
-Finish the synthetic camera event path and its independent verification. Existing
-hooks cannot attach images directly; test text output without claiming that a
-model has received live data. Then compare representation sizes and information
-loss on synthetic fixtures.
+Compare representation sizes and information loss on synthetic fixtures.
+Existing hooks cannot attach images directly; do not claim that a model has
+received live data. Prepare the user-permission-based phone integration design.
 
 ## Research Notes
 

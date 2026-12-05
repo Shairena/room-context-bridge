@@ -243,7 +243,8 @@ session; it does not start a model turn or background polling. Event configurati
 keys are compared to the state shown in that hook as `frame_key_vs_current`,
 marked `same`, `different`, or `unknown`; physical frame agreement is not
 verified, and this does not establish image alignment.
-The explicit retrieval tool compares against the then-current state. Pending, failed
+The explicit retrieval tool compares against a current-state read; it is a
+best-effort snapshot and may be stale if a concurrent refresh occurs. Pending, failed
 or incompatible events are explicitly marked. If a result is too large for
 the camera update budget of 1280 UTF-8 bytes, the context reports its event ID
 and `get_synthetic_camera_event` can retrieve the stored text edges. If the
