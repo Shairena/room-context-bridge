@@ -79,8 +79,8 @@ input or user data is used in its synthetic tests. It computes edges
 after resizing, and removes ICC profiles without color-managed conversion;
 neither output is claimed equivalent to the original image.
 A larger-input revision passed 30/30 independent scoped tests at `5960f62`;
-its synthetic JPEG fixture has about 13 megapixels. Integration and publication
-are pending. The 5-MiB encoded input cap remains, validation still
+its synthetic JPEG fixture has about 13 megapixels. Installed `7ce99aa` and
+public `ecd0636` share tree `2bbc439a`. The 5-MiB encoded input cap remains, validation still
 fully decodes the image, and actual phone compatibility remains unverified.
 
 ## Next
