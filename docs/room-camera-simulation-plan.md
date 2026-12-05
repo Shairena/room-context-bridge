@@ -143,6 +143,14 @@ synthetic turn sent those exact data to a loopback fake provider, not a model.
 This is not a test of the already open chat or model interpretation; see
 `codex-delivery-research.md` for isolation limits. The app-server smoke was run
 locally and reviewed independently as source, but was not independently rerun.
+An opt-in polling loop supplied by the collaborating chat is installed in
+`423d8a9`. Its synthetic route produced both updates automatically through
+the separate app-server and fake provider with image inclusion explicitly
+enabled; the loop defaults to text-only updates. Candidate `d2908d5` passed
+14/14 independent targeted tests. The caller must
+provide an explicit connection and a source bound to the same store. An
+in-flight synchronous refresh can finish after stop or delay it indefinitely
+if stuck, and unknown acknowledgements require reconciliation before restart.
 
 ## Research Notes
 

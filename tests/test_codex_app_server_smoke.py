@@ -14,6 +14,7 @@ from pathlib import Path
 from mcp_types import ImageContent, TextContent
 
 from room_context_bridge.app_server_inject import inject_room_update
+from room_context_bridge.injection_loop import run_injection_loop
 from room_context_bridge.jsonrpc_client import JsonRpcClient
 from room_context_bridge.storage import StateStore
 from room_context_bridge.synthetic import synthetic_states
@@ -105,14 +106,14 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsInstance(thread_id, str)
                 self.assertTrue(started["result"]["thread"]["ephemeral"])
                 store = StateStore(root / "state.sqlite3")
-                states = list(synthetic_states(2))
-                store.record(states[0], queue_synthetic_camera=True, simulated_phone=True)
-                first = await inject_room_update(client, store, thread_id=thread_id,
-                                                 event_name="SessionStart", session_id="synthetic-session")
-                self.assertEqual(first["state"], "injected")
-                store.record(states[1], queue_synthetic_camera=True, simulated_phone=True)
+                states = iter(synthetic_states(2))
                 frames = {}
-                process_synthetic_camera_events(store, on_phone_image=frames.__setitem__)
+                stop = asyncio.Event()
+
+                def refresh():
+                    store.record(next(states), queue_synthetic_camera=True, simulated_phone=True)
+                    process_synthetic_camera_events(store, on_phone_image=frames.__setitem__)
+                    return '{"available":true}'
 
                 def lookup(_store, event_id):
                     note = {"available": True, "event_id": event_id, "kind": "synthetic_prepared_frame",
@@ -121,10 +122,16 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
                             ImageContent(type="image", mime_type="image/jpeg",
                                          data=base64.b64encode(frames[event_id]).decode("ascii"))]
 
-                second = await inject_room_update(client, store, thread_id=thread_id,
-                                                  event_name="UserPromptSubmit", session_id="synthetic-session",
-                                                  frame_lookup=lookup)
-                self.assertEqual(second, {"state": "injected", "event_id": 2})
+                async def inject(*args, **kwargs):
+                    result = await inject_room_update(*args, **kwargs, frame_lookup=lookup)
+                    if result.get("event_id") == 2:
+                        stop.set()
+                    return result
+
+                result = await asyncio.wait_for(run_injection_loop(
+                    rpc=client, store=store, thread_id=thread_id, stop_event=stop,
+                    interval=0.01, sync_refresh=refresh, include_image=True, inject_fn=inject), 20)
+                self.assertEqual(result, {"state": "stopped", "cycles": 2})
                 calls = [msg for msg in sent if msg.get("method") == "thread/inject_items"]
                 self.assertEqual(len(calls), 2)
                 self.assertIn("[ROOM_GRID]", calls[0]["params"]["items"][0]["output"][0]["text"])

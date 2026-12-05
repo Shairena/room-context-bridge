@@ -74,7 +74,7 @@ class JsonRpcTests(unittest.IsolatedAsyncioTestCase):
 
                 second = await inject_room_update(client, store, thread_id="synthetic-thread",
                                                   event_name="UserPromptSubmit", session_id="synthetic-session",
-                                                  frame_lookup=lookup)
+                                                  frame_lookup=lookup, include_image=True)
                 self.assertEqual(second, {"state": "injected", "event_id": 2})
                 calls = [msg for msg in received if msg.get("method") == "thread/inject_items"]
                 self.assertEqual(len(calls), 2)

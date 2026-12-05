@@ -67,8 +67,8 @@ does not attest the version or connection of an already running session.
    retention, recipient/provider privacy and rate/cost controls need explicit
    design and user agreement before real use.
 
-No autonomous chat sender, actual image delivery, Android transport, or phone
-camera has been implemented or verified by this research.
+No connection to an already open chat, real model image delivery, Android
+transport, or phone camera has been implemented or verified by this research.
 
 ## Isolated Smoke
 
@@ -76,15 +76,18 @@ The opt-in `tests/test_codex_app_server_smoke.py` was run locally on
 2026-12-05 against the Desktop executable reporting `0.174.0-alpha.17`.
 It created a temporary Codex home and an ephemeral synthetic thread, then sent
 the synthetic map and a position update with its prepared JPEG through the
-candidate JSON-RPC client. Both `thread/inject_items` calls returned an empty
+explicitly invoked refresh/injection loop and candidate JSON-RPC client. Both
+`thread/inject_items` calls returned an empty
 success result before any turn. A subsequent synthetic turn reached a local
 fake Responses provider; its input contained the map, movement and the same JPEG
-bytes. The provider returned a canned response and did not invoke a model.
+bytes. This smoke explicitly enables JPEG inclusion; the default loop sends text
+only. The provider returned a canned response and did not invoke a model.
 User credentials, real chats and devices were not supplied. Proxy settings and
 an isolated home are not an OS-level egress or filesystem sandbox.
 
 This verifies protocol acceptance and the next request's contents for that
 separate app-server and fake provider, not receipt by a real model or connection
 to an already open Desktop chat. It does not inspect the server's internal
-history. The integration candidate does not implement automatic scheduling or
-an endpoint for the existing chat.
+history. The opt-in loop is supplied a connection and source by its caller; it
+does not discover an endpoint or attach to the existing chat. Its handling of an
+unknown acknowledgement cannot guarantee deduplication after a process restart.

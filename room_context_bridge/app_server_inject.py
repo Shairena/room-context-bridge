@@ -54,15 +54,19 @@ def _frame_parts(parts, event_id: int) -> list[dict]:
 
 
 async def inject_room_update(rpc, store, *, thread_id: str, event_name: str,
-                             session_id: str, frame_lookup=lookup_simulated_phone_frame) -> dict:
+                             session_id: str, frame_lookup=lookup_simulated_phone_frame,
+                             include_image: bool = False) -> dict:
     """Inject once; the caller must not automatically retry an unknown outcome.
 
     The caller supplies an initialized, dedicated RPC connection that matches
     response IDs. The default frame lookup uses only this process's cache and
-    refuses a different database. Success acknowledges the server, not the model.
+    refuses a different database. Images require explicit opt-in; the default
+    sends text only. Success acknowledges the server, not the model.
     """
     if not isinstance(thread_id, str) or not thread_id.strip():
         raise ValueError("thread_id_required")
+    if type(include_image) is not bool:
+        raise ValueError("invalid_image_option")
     if event_name not in {"SessionStart", "UserPromptSubmit"}:
         raise ValueError("unsupported_event")
     output, delivery = prepare_hook_output(
@@ -74,6 +78,7 @@ async def inject_room_update(rpc, store, *, thread_id: str, event_name: str,
     event_id = None
     if action and action[0] in _FRAME_ACTIONS:
         event_id = action[1]
+    if event_id is not None and include_image:
         try:
             frame = _frame_parts(frame_lookup(store, event_id), event_id)
         except Exception:

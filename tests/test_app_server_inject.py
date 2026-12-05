@@ -46,7 +46,7 @@ class InjectionTests(unittest.IsolatedAsyncioTestCase):
 
             second = await inject_room_update(rpc, store, thread_id="synthetic-thread",
                                               event_name="UserPromptSubmit", session_id="synthetic-session",
-                                              frame_lookup=lookup)
+                                              frame_lookup=lookup, include_image=True)
             self.assertEqual(second, {"state": "injected", "event_id": 2})
             method, params = rpc.request.call_args.args
             self.assertEqual((method, params["threadId"]), ("thread/inject_items", "synthetic-thread"))
@@ -70,7 +70,7 @@ class InjectionTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(action=action), patch("room_context_bridge.app_server_inject.prepare_hook_output",
                                                    return_value=(output, ("s", "f", "m", (action, 2)))):
                 await inject_room_update(rpc, store, thread_id="t", event_name="UserPromptSubmit",
-                                         session_id="s", frame_lookup=lookup)
+                                         session_id="s", frame_lookup=lookup, include_image=True)
                 lookup.assert_not_called()
                 self.assertEqual(len(rpc.request.call_args.args[1]["items"][0]["output"]), 1)
         lookup.return_value = [TextContent(type="text", text=json.dumps({"available": True, "event_id": 3})),
@@ -78,10 +78,23 @@ class InjectionTests(unittest.IsolatedAsyncioTestCase):
         with patch("room_context_bridge.app_server_inject.prepare_hook_output",
                    return_value=(output, ("s", "f", "m", ("delivered", 2)))):
             await inject_room_update(rpc, store, thread_id="t", event_name="UserPromptSubmit",
-                                     session_id="s", frame_lookup=lookup)
+                                     session_id="s", frame_lookup=lookup, include_image=True)
         blocks = rpc.request.call_args.args[1]["items"][0]["output"]
         self.assertFalse(any(block["type"] == "input_image" for block in blocks))
         self.assertIn("unavailable", blocks[-1]["text"])
+
+    async def test_default_does_not_attach_image(self):
+        rpc, store, lookup = MagicMock(), MagicMock(), MagicMock()
+        rpc.request = AsyncMock(return_value={"result": {}})
+        output = {"hookSpecificOutput": {"additionalContext": "synthetic contours"}}
+        with patch("room_context_bridge.app_server_inject.prepare_hook_output",
+                   return_value=(output, ("s", "f", "m", ("delivered", 2)))):
+            result = await inject_room_update(rpc, store, thread_id="t", event_name="UserPromptSubmit",
+                                              session_id="s", frame_lookup=lookup)
+        self.assertEqual(result["state"], "injected")
+        lookup.assert_not_called()
+        blocks = rpc.request.call_args.args[1]["items"][0]["output"]
+        self.assertEqual(blocks, [{"type": "input_text", "text": "synthetic contours"}])
 
     async def test_receipt_failures_never_mark(self):
         output = {"hookSpecificOutput": {"additionalContext": "synthetic"}}
