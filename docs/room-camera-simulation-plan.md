@@ -22,10 +22,7 @@ States: pending, in progress, completed, negative result, blocked.
    tests; final `08dc124` passed 62/62 independent targeted tests, including
    synthetic HA/MCP/store/hook and a separate output-budget probe. These do not
    prove live delivery, physical alignment, or real phone-camera operation.
-3. **in progress** — Representation research and evaluation. Owner: Luna;
-   active goal: simulator-backed room/camera context; worktree:
-   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
-   Compare compact
+3. **pending** — Representation research and evaluation. Compare compact
    contours/text with resized images on synthetic fixtures, recording size,
    errors and information lost. Do not assert that edges identify objects or
    imply a fixed token cost. Preserve an explicitly chosen image fallback.
@@ -33,7 +30,10 @@ States: pending, in progress, completed, negative result, blocked.
    camera source for the intended Redmi 9, with explicit start/stop, privacy,
    local transport, and version-specific background restrictions. Device model,
    installed Android version, permissions, and live compatibility remain unverified.
-5. **pending** — Automatic delivery to a selected chat. The current hook emits
+5. **in progress** — Automatic delivery to a selected chat. Owner: Luna; active
+   goal: simulator-backed room/camera context; worktree:
+   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
+   The current hook emits
    context only on a later hook event and does not start a turn. Design an
    explicit opt-in destination and validate automatic map, movement and frame
    delivery first against a synthetic recipient, including stop and failure
@@ -44,7 +44,7 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Stage 3. Map conversion and synthetic camera events are integrated and
+Stage 5. Map conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
 synthetic comparison independently verified on `ad335fa` (probe exit 0).
 An explicit typed-image fallback for synthetic reconstructions passed 43/43
@@ -59,14 +59,21 @@ phone-camera integration is not yet implemented. Android/image-processing
 sources were researched below.
 
 An isolated `--phone` route demo passed 20/20 scoped tests and both CLI modes
-on `08c04a1`; integration and publication are pending. It uses a temporary
-database and does not exercise a live Codex session.
+on `08c04a1`; installed `2611c68` and public `d58e481` share tree `616183fd`.
+It uses a temporary database and does not exercise a live Codex session.
+An in-process fake-recipient delivery experiment passed 3/3 independent tests
+and a CLI check at `5bce108`; integration and publication are pending. The demo
+calls the fake recipient after each synthetic observation, not through an
+independent watcher. It does not connect to Codex or a model. If the recipient
+accepts but its acknowledgement fails,
+the same context may be delivered again; exactly-once delivery is not claimed.
 
 ## Next
 
-Compare representation sizes and information loss on synthetic fixtures.
-Existing hooks cannot attach images directly; do not claim that a model has
-received live data. Prepare the user-permission-based phone integration design.
+Integrate the verified fake-recipient experiment, then investigate an opt-in
+delivery mechanism for a selected client. Do not claim that a real model has
+received live data. Return to representation evaluation and the permission-based
+phone integration design.
 
 ## Research Notes
 
@@ -88,3 +95,7 @@ received live data. Prepare the user-permission-based phone integration design.
 - Vision input costs depend on the model, dimensions, and detail level:
   https://developers.openai.com/api/docs/guides/images-vision
   (accessed 2026-12-05). This does not establish costs for every Codex client.
+- Current Codex hook documentation describes `additionalContext` as text and
+  states that an idle background hook waits for a later user turn rather than
+  starting one: https://developers.openai.com/codex/hooks/ (accessed
+  2026-12-05). This is documentation, not proof about an already open session.
