@@ -163,7 +163,8 @@ not an independent rerun. An explicit-socket bridge candidate `ce8e49a` passed
 repeated cancellation can interrupt cleanup, and a final wait error does not
 confirm reaping. Child `64b97b8` locally passed the same isolated app-server
 smoke through that bridge with synthetic refresh and image lookup. Its smoke
-was source-reviewed but not independently run. It does not discover a Desktop
+was source-reviewed but not independently run. Installed `c1da139` and public
+`5820561` share tree `12491ce`. The bridge does not discover a Desktop
 endpoint. Its caller's source configuration can contact real devices and must
 be synthetic for simulation.
 
