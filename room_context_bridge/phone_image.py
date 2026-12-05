@@ -8,7 +8,7 @@ from .home_assistant import validate_still_image
 from .synthetic_camera import _edge_text_from_image
 from .vacuum_sources import VacuumSourceError
 
-MAX_PHONE_PIXELS = 4_000_000
+MAX_PHONE_PIXELS = 16_000_000
 
 
 def prepare_phone_image(data: bytes, content_type: str, *, max_dimension: int = 512,
@@ -28,6 +28,8 @@ def prepare_phone_image(data: bytes, content_type: str, *, max_dimension: int = 
 
     try:
         with Image.open(BytesIO(data), formats=[image_format.upper()]) as source:
+            if image_format == "jpeg":
+                source.draft("RGB", (max_dimension, max_dimension))
             oriented = ImageOps.exif_transpose(source)
             if "A" in oriented.getbands() or "transparency" in oriented.info:
                 rgba = oriented.convert("RGBA")

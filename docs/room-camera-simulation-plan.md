@@ -78,10 +78,14 @@ tests at `92f2609`; installed `fce476c` and public `2d384bd` share tree
 input or user data is used in its synthetic tests. It computes edges
 after resizing, and removes ICC profiles without color-managed conversion;
 neither output is claimed equivalent to the original image.
+A larger-input revision passed 30/30 independent scoped tests at `5960f62`;
+its synthetic JPEG fixture has about 13 megapixels. Integration and publication
+are pending. The 5-MiB encoded input cap remains, validation still
+fully decodes the image, and actual phone compatibility remains unverified.
 
 ## Next
 
-Address the helper's 4-megapixel and 5-MiB input limits before assuming it can
+Address the helper's source-pixel and 5-MiB input limits before assuming it can
 accept a native phone photo. Compare capture-side resizing against a bounded
 decoder using synthetic fixtures, then investigate the opt-in delivery
 mechanism and permission-based phone integration. Do not claim that a real
@@ -99,6 +103,13 @@ model has received live data.
   the user's exact device or capture mode. A native frame may exceed the current
   phone-image input limits; a future adapter needs to request a suitable capture
   size or revisit those limits before real-device use.
+- [CameraX resolution selection](https://developer.android.com/reference/kotlin/androidx/camera/view/CameraController)
+  treats the requested capture resolution as a hint; actual output may differ.
+  [CameraX JPEG quality](https://developer.android.com/reference/androidx/camera/core/ImageCapture.Builder)
+  can be configured, but neither a quality setting nor a size hint alone proves
+  a frame fits a byte budget. [Pillow draft](https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.Image.draft)
+  can request reduced JPEG decoding. These sources were accessed 2026-12-05;
+  real device behavior and peak validation memory remain unverified.
 - Browser camera access requires a secure context and user permission:
   https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia
   (accessed 2026-12-05).

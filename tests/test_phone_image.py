@@ -1,5 +1,6 @@
 import unittest
 from io import BytesIO
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -41,6 +42,10 @@ class PhoneImageTests(unittest.TestCase):
         for kwargs in ({"max_dimension": True}, {"max_dimension": 0}, {"quality": False}, {"quality": 101}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 prepare_phone_image(b"", "image/png", **kwargs)
+        source = BytesIO()
+        Image.new("RGB", (40, 30), "red").save(source, format="JPEG")
+        with self.assertRaises(ValueError):
+            prepare_phone_image(source.getvalue()[:-100], "image/jpeg")
 
     def test_existing_edge_encoder_is_unchanged_for_png(self):
         source = BytesIO()
@@ -56,7 +61,20 @@ class PhoneImageTests(unittest.TestCase):
         first.save(animated, format="PNG", save_all=True, append_images=[second])
         with self.assertRaises(ValueError):
             prepare_phone_image(animated.getvalue(), "image/png")
-        large = BytesIO()
-        Image.new("RGB", (2001, 2000)).save(large, format="PNG")
-        with self.assertRaises(ValueError):
-            prepare_phone_image(large.getvalue(), "image/png")
+        static = BytesIO()
+        first.save(static, format="PNG")
+        with patch("room_context_bridge.phone_image.MAX_PHONE_PIXELS", 3):
+            with self.assertRaises(ValueError):
+                prepare_phone_image(static.getvalue(), "image/png")
+
+    def test_synthetic_13_megapixel_jpeg_is_reduced(self):
+        source = BytesIO()
+        exif = Image.Exif()
+        exif[274] = 6
+        Image.new("RGB", (4160, 3120), (120, 80, 40)).save(source, format="JPEG", quality=80, exif=exif)
+        edges, jpeg = prepare_phone_image(source.getvalue(), "image/jpeg")
+        self.assertEqual(len(edges.splitlines()), 12)
+        with Image.open(BytesIO(jpeg)) as image:
+            self.assertEqual(image.size, (384, 512))
+            self.assertEqual(len(image.getexif()), 0)
+            image.load()
