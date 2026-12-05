@@ -221,6 +221,7 @@ seconds before failing closed. Candidate `9f99fb1` passed 2/2 independent
 synthetic Windows process tests, including nested-job assignment on this host;
 its app-server smoke passed locally but was not independently run. The job
 tests do not establish behavior under every outer job policy or OS failure.
+Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
 
 ## Research Notes
 
