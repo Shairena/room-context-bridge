@@ -297,8 +297,9 @@ class HomeAssistantGridIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.server.state["attributes"]["vacuum_position"]["x"] = 100
                 result = await client.call_tool("refresh_vacuum_state", {})
                 self.assertEqual(json.loads(result.content[0].text)["synthetic_camera"]["ready"], 1)
-                result = await client.call_tool("get_synthetic_camera_reconstruction", {"event_id": 2})
+                result = await client.call_tool("get_synthetic_camera_reconstruction", {"event_id": 2, "prepared_jpeg": True})
                 self.assertEqual([block.type for block in result.content], ["text", "image"])
+                self.assertEqual(result.content[1].mime_type, "image/jpeg")
                 note = json.loads(result.content[0].text)
                 self.assertEqual((note["camera_source"], note["phone_position"], note["physical_camera"]),
                                  ("simulated_phone", "unknown", False))

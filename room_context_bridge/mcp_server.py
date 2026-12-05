@@ -89,8 +89,8 @@ def get_synthetic_camera_event(event_id: int) -> str:
 
 
 @mcp.tool(structured_output=False)
-def get_synthetic_camera_reconstruction(event_id: int) -> list[TextContent | ImageContent]:
-    """Explicitly render a new synthetic image for a ready event, never a saved frame."""
+def get_synthetic_camera_reconstruction(event_id: int, *, prepared_jpeg: bool = False) -> list[TextContent | ImageContent]:
+    """Render a new synthetic image, optionally prepared as JPEG, never a saved frame."""
     from .synthetic_camera import render_simulated_phone_frame, render_synthetic_frame
 
     store = _store()
@@ -100,15 +100,22 @@ def get_synthetic_camera_reconstruction(event_id: int) -> list[TextContent | Ima
     if event is None or event["status"] != "ready":
         raise ValueError("synthetic_event_unavailable")
     trigger = event["trigger"]
-    data = (render_simulated_phone_frame(event_id) if event["camera_source"] == "simulated_phone"
-            else render_synthetic_frame(trigger["x_m"], trigger["y_m"]))
+    if event["camera_source"] == "simulated_phone":
+        data = render_simulated_phone_frame(event_id)
+    else:
+        data = render_synthetic_frame(trigger["x_m"], trigger["y_m"])
+    image_format = "png"
+    if prepared_jpeg:
+        from .phone_image import prepare_phone_image
+        _, data = prepare_phone_image(data, "image/png")
+        image_format = "jpeg"
     note = json.dumps({"event_id": event_id, "kind": "synthetic_reconstruction",
                        "historical_frame_match": "unknown", "physical_camera": False,
                        "camera_source": event["camera_source"], "phone_position": "unknown",
                        "frame_key_vs_current": event["frame_key_vs_current"],
-                       "physical_frame_match": "unknown",
+                       "physical_frame_match": "unknown", "prepared_jpeg": prepared_jpeg,
                        "trigger": trigger}, separators=(",", ":"))
-    return [TextContent(type="text", text=note), Image(data=data, format="png").to_image_content()]
+    return [TextContent(type="text", text=note), Image(data=data, format=image_format).to_image_content()]
 
 
 @mcp.tool()

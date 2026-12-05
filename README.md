@@ -245,6 +245,9 @@ source, including the Home Assistant map camera endpoint. Simulator tests must
 use a synthetic loopback map source and a separate temporary database.
 The queue retains which synthetic renderer belongs to each
 event, so existing `synthetic` events keep their previous reconstruction path.
+The simulated phone frame goes through the same in-memory JPEG/PNG preparation
+helper described below before its edges are stored; neither input frame nor
+prepared JPEG is retained in the event database.
 The simulated phone position and physical relation to the robot remain unknown;
 the generated content is not a prediction of a real room. Event status records
 use a `_phone` suffix internally without changing the SQLite schema. Failures
@@ -279,7 +282,9 @@ When edges are insufficient, the explicit MCP tool
 text provenance block for a ready synthetic event. It makes a new 48-by-32
 synthetic drawing using the current event's simulator and renderer; it is
 not a saved historical image and equality to an earlier drawing is unknown.
-It does not access a camera or persist PNG bytes. A client may forward the image
+Pass `prepared_jpeg=true` to receive a typed JPEG prepared in memory instead;
+this option does not imply a smaller result for every drawing. It does not
+access a camera or persist image bytes. A client may forward the image
 and position metadata to a remote model provider; whether it does so and whether
 the model sees image content depend on the configured client. The text hook does
 not automatically attach this image.

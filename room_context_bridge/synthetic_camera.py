@@ -87,9 +87,20 @@ def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthe
             event_data = store.synthetic_camera_event(event_id)
             if event_data is None:
                 raise ValueError("synthetic event missing")
-            frame = capture_phone(event_id) if event_data["camera_source"] == "simulated_phone" else capture(state)
+            is_phone = event_data["camera_source"] == "simulated_phone"
+            frame = capture_phone(event_id) if is_phone else capture(state)
             captured_at = datetime.now(timezone.utc)
-            edges = edge_text(frame)
+            if is_phone:
+                from .phone_image import prepare_phone_image
+                if frame.startswith(b"\x89PNG\r\n\x1a\n"):
+                    content_type = "image/png"
+                elif frame.startswith(b"\xff\xd8"):
+                    content_type = "image/jpeg"
+                else:
+                    raise ValueError("unsupported simulated frame")
+                edges, _ = prepare_phone_image(frame, content_type)
+            else:
+                edges = edge_text(frame)
         except Exception:
             store.finish_synthetic_camera_event(event_id, edges=None, captured_at=None)
             failed += 1
