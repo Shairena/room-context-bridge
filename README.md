@@ -265,6 +265,15 @@ waits for an in-flight synchronous refresh, so a stuck refresh delays stopping.
 For a caller that supplies streams from a Codex socket proxy, the optional
 `codex-attach` extra installs the WebSocket protocol dependency. The adapter
 does not discover or connect to a Desktop session by itself.
+The opt-in `run_proxy_bridge` accepts an explicit executable, socket, loaded
+thread ID, store, stop event, interval and proxy environment. It checks the
+loaded thread before polling the configured source; it does not resume a thread
+or start a turn. The source configuration belongs to the calling process, not
+the proxy environment, and may refer to a real device. Use a synthetic source
+and temporary database for simulation. A socket and thread ID for the open
+Desktop chat have not been established. Disconnect effects on an active turn
+are unverified. A repeated task cancellation can interrupt proxy cleanup; an
+error from the final process wait leaves reaping unconfirmed.
 
 ```powershell
 & .\.venv\Scripts\python.exe -m pip install ".[codex-attach]"

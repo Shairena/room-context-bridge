@@ -1,0 +1,67 @@
+import asyncio
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from room_context_bridge.proxy_bridge import run_proxy_bridge
+
+
+class ProxyBridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_selected_loaded_thread_reaches_loop(self):
+        process = MagicMock()
+        process.wait = AsyncMock(return_value=0)
+        client = MagicMock()
+        client.initialize = AsyncMock()
+        client.close = AsyncMock()
+        client.request = AsyncMock(side_effect=[
+            {"result": {"data": ["other"], "nextCursor": "next"}},
+            {"result": {"data": ["chosen"], "nextCursor": None}},
+        ])
+        outcome = {"state": "unknown", "cycles": 1}
+        store = object()
+        with patch("room_context_bridge.proxy_bridge.asyncio.create_subprocess_exec", AsyncMock(return_value=process)), \
+             patch("room_context_bridge.proxy_bridge.WebSocketJsonRpcClient", return_value=client), \
+             patch("room_context_bridge.proxy_bridge.run_injection_loop", AsyncMock(return_value=outcome)) as loop:
+            result = await run_proxy_bridge(codex_exe="codex", socket_path="socket", thread_id="chosen",
+                                            store=store, stop_event=asyncio.Event(), interval=1, env={})
+        self.assertEqual(result, outcome)
+        self.assertEqual(client.request.await_count, 2)
+        self.assertIs(loop.await_args.kwargs["store"], store)
+        self.assertIs(loop.await_args.kwargs["include_image"], False)
+        self.assertIs(loop.await_args.kwargs["sync_refresh"].args[0], store)
+        process.stdin.close.assert_called_once()
+        process.wait.assert_awaited_once()
+        client.close.assert_awaited_once()
+
+    async def test_missing_thread_never_refreshes(self):
+        process = MagicMock()
+        process.wait = AsyncMock(return_value=0)
+        client = MagicMock()
+        client.initialize = AsyncMock()
+        client.close = AsyncMock()
+        client.request = AsyncMock(return_value={"result": {"data": ["other"], "nextCursor": None}})
+        with patch("room_context_bridge.proxy_bridge.asyncio.create_subprocess_exec", AsyncMock(return_value=process)), \
+             patch("room_context_bridge.proxy_bridge.WebSocketJsonRpcClient", return_value=client), \
+             patch("room_context_bridge.proxy_bridge.run_injection_loop", AsyncMock()) as loop:
+            result = await run_proxy_bridge(codex_exe="codex", socket_path="socket", thread_id="chosen",
+                                            store=object(), stop_event=asyncio.Event(), interval=1, env={})
+        self.assertEqual(result, {"state": "rejected", "reason": "thread_not_loaded"})
+        loop.assert_not_awaited()
+
+    async def test_wait_error_still_terminates_child(self):
+        process = MagicMock()
+        process.wait = AsyncMock(side_effect=[OSError("wait failed"), 0])
+        client = MagicMock()
+        client.initialize = AsyncMock()
+        client.close = AsyncMock()
+        client.request = AsyncMock(return_value={"result": {"data": [], "nextCursor": None}})
+        with patch("room_context_bridge.proxy_bridge.asyncio.create_subprocess_exec", AsyncMock(return_value=process)), \
+             patch("room_context_bridge.proxy_bridge.WebSocketJsonRpcClient", return_value=client):
+            result = await run_proxy_bridge(codex_exe="codex", socket_path="socket", thread_id="chosen",
+                                            store=object(), stop_event=asyncio.Event(), interval=1, env={})
+        self.assertEqual(result["reason"], "thread_not_loaded")
+        process.terminate.assert_called_once()
+        self.assertEqual(process.wait.await_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

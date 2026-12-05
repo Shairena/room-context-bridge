@@ -11,6 +11,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from mcp_types import ImageContent, TextContent
 
@@ -62,6 +63,7 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
             self.skipTest("set ROOM_CONTEXT_TEST_CODEX_EXE to run the isolated app-server smoke")
         if importlib.util.find_spec("websockets") is None:
             self.skipTest("install the codex-attach extra to test the socket transport")
+        from room_context_bridge.proxy_bridge import run_proxy_bridge
         from room_context_bridge.ws_rpc_client import WebSocketJsonRpcClient
 
         if not Path(exe).is_file():
@@ -146,9 +148,14 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
                         stop.set()
                     return result
 
-                result = await asyncio.wait_for(run_injection_loop(
-                    rpc=second, store=store, thread_id=thread_id, stop_event=stop,
-                    interval=0.01, sync_refresh=refresh, include_image=True, inject_fn=inject), 20)
+                async def loop_with_synthetic_inject(**kwargs):
+                    return await run_injection_loop(**kwargs, inject_fn=inject)
+
+                with patch("room_context_bridge.proxy_bridge.refresh_default_store", lambda _store: refresh()), \
+                     patch("room_context_bridge.proxy_bridge.run_injection_loop", loop_with_synthetic_inject):
+                    result = await asyncio.wait_for(run_proxy_bridge(
+                        codex_exe=exe, socket_path=sock_path, thread_id=thread_id, store=store,
+                        stop_event=stop, interval=0.01, env=env, include_image=True), 20)
                 self.assertEqual(result, {"state": "stopped", "cycles": 2})
                 self.assertIn(2, frames)
                 read = await first.request("thread/read", {"threadId": thread_id})

@@ -154,7 +154,18 @@ if stuck, and unknown acknowledgements require reconciliation before restart.
 An optional WebSocket-over-proxy client is in local development. A separate
 two-client server smoke passed through a synthetic route and fake provider;
 this does not identify an endpoint for the already open Desktop chat. The
-optional dependency and adapter still need independent review and installation.
+adapter at installed `e21a9b6` and public `7882afd` passed 19/19 independent
+scoped tests on `e21a9b6`; both share tree `97f8113`. Its
+optional `websockets==17.4` dependency is installed in the project environment
+from the verified wheel. The two-proxy app-server smoke remains a local result,
+not an independent rerun. An explicit-socket bridge candidate `ce8e49a` passed
+2/2 independent scoped tests. Cleanup fix `ef6f594` passed a 3/3 recheck; a
+repeated cancellation can interrupt cleanup, and a final wait error does not
+confirm reaping. Child `64b97b8` locally passed the same isolated app-server
+smoke through that bridge with synthetic refresh and image lookup. Its smoke
+was source-reviewed but not independently run. It does not discover a Desktop
+endpoint. Its caller's source configuration can contact real devices and must
+be synthetic for simulation.
 
 ## Research Notes
 
