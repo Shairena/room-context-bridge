@@ -270,7 +270,8 @@ Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
   `ha-deadline-probe.md` for limits, including unbounded parent buffering before
   its size check. It is not a production or physical-device implementation and
   passed independent synthetic reproduction and 3/3 owned-job tests at
-  `9d2e9cd`; the independent small-response samples were 0.64-0.91s.
+  `9d2e9cd`; the independent small-response samples were 0.64-0.91s. Installed
+  `c1543fb` and public `6767e5c` share tree `03c49f7`.
 - Android camera access requires runtime permission and can have foreground
   service restrictions depending on the device and OS version:
   https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
