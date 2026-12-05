@@ -13,6 +13,32 @@ from .storage import StateStore
 from .ws_rpc_client import WebSocketJsonRpcClient
 
 
+async def _close_proxy(client, process):
+    try:
+        try:
+            if client is not None:
+                await client.close()
+        finally:
+            if process.stdin is not None:
+                process.stdin.close()
+    finally:
+        try:
+            await asyncio.wait_for(process.wait(), 5)
+        except (TimeoutError, OSError):
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+            try:
+                await asyncio.wait_for(process.wait(), 5)
+            except (TimeoutError, OSError):
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                await asyncio.wait_for(process.wait(), 5)
+
+
 async def run_proxy_bridge(*, codex_exe, socket_path, thread_id, store, stop_event,
                            interval, env, include_image=False):
     """Use only the supplied socket and loaded thread; do not resume or start turns."""
@@ -65,22 +91,15 @@ async def run_proxy_bridge(*, codex_exe, socket_path, thread_id, store, stop_eve
             cursor = next_cursor
         return {"state": "rejected", "reason": "loaded_list_incomplete"}
     finally:
-        if client is not None:
-            await client.close()
-        if process.stdin is not None:
-            process.stdin.close()
-        try:
-            await asyncio.wait_for(process.wait(), 5)
-        except (TimeoutError, OSError):
+        cleanup = asyncio.create_task(_close_proxy(client, process))
+        cancelled = False
+        while True:
             try:
-                process.terminate()
-            except ProcessLookupError:
-                pass
-            try:
-                await asyncio.wait_for(process.wait(), 5)
-            except (TimeoutError, OSError):
-                try:
-                    process.kill()
-                except ProcessLookupError:
-                    pass
-                await process.wait()
+                await asyncio.shield(cleanup)
+                break
+            except asyncio.CancelledError:
+                if cleanup.cancelled():
+                    raise
+                cancelled = True
+        if cancelled:
+            raise asyncio.CancelledError

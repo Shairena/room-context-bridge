@@ -272,8 +272,11 @@ or start a turn. The source configuration belongs to the calling process, not
 the proxy environment, and may refer to a real device. Use a synthetic source
 and temporary database for simulation. A socket and thread ID for the open
 Desktop chat have not been established. Disconnect effects on an active turn
-are unverified. A repeated task cancellation can interrupt proxy cleanup; an
-error from the final process wait leaves reaping unconfirmed.
+are unverified. Once the proxy has started, cleanup is shielded from repeated
+task cancellation; an error from the final process wait leaves reaping
+unconfirmed. Cancellation during process creation is not covered by this claim.
+A cleanup error can replace a pending cancellation; its delivery outcome must
+still be reconciled before restarting.
 
 ```powershell
 & .\.venv\Scripts\python.exe -m pip install ".[codex-attach]"
