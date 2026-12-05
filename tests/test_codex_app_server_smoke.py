@@ -11,6 +11,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from mcp_types import ImageContent, TextContent
@@ -63,7 +64,7 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
             self.skipTest("set ROOM_CONTEXT_TEST_CODEX_EXE to run the isolated app-server smoke")
         if importlib.util.find_spec("websockets") is None:
             self.skipTest("install the codex-attach extra to test the socket transport")
-        from room_context_bridge.proxy_bridge import run_proxy_bridge
+        from room_context_bridge.cli import _run as run_cli
         from room_context_bridge.ws_rpc_client import WebSocketJsonRpcClient
         from room_context_bridge import mcp_server
 
@@ -158,16 +159,15 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(started["result"]["thread"]["ephemeral"])
                 loaded = await second.request("thread/loaded/list", {})
                 self.assertIn(thread_id, loaded["result"]["data"])
-                stop = asyncio.Event()
-                async def inject(*args, **kwargs):
-                    result = await inject_room_update(*args, **kwargs)
-                    if result.get("state") == "injected" and result.get("event_id") is None:
-                        map_server.payload["entities"][0]["points"] = [275, 225]
-                    if result.get("event_id") == 2:
-                        stop.set()
-                    return result
-
                 async def loop_with_synthetic_inject(**kwargs):
+                    async def inject(*args, **inject_kwargs):
+                        result = await inject_room_update(*args, **inject_kwargs)
+                        if result.get("state") == "injected" and result.get("event_id") is None:
+                            map_server.payload["entities"][0]["points"] = [275, 225]
+                        if result.get("event_id") == 2:
+                            kwargs["stop_event"].set()
+                        return result
+
                     return await run_injection_loop(**kwargs, inject_fn=inject)
 
                 source_env = dict(env, ROOM_CONTEXT_VACUUM_SOURCE="valetudo",
@@ -175,18 +175,16 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
                                   ROOM_CONTEXT_VALETUDO_ID="simulated", ROOM_CONTEXT_CAMERA_SOURCE="simulated_phone")
                 with patch.dict(os.environ, source_env, clear=True), \
                      patch("room_context_bridge.proxy_bridge.run_injection_loop", loop_with_synthetic_inject):
-                    store = StateStore()
-
-                    def clear_test_frames(path=str(store.path.resolve())):
+                    def clear_test_frames(path=str((root / "RoomContextBridge" / "room_state.sqlite3").resolve())):
                         with mcp_server._frames_lock:
                             for key in list(mcp_server._simulated_frames):
                                 if key[0] == path:
                                     del mcp_server._simulated_frames[key]
 
                     self.addCleanup(clear_test_frames)
-                    result = await asyncio.wait_for(run_proxy_bridge(
-                        codex_exe=exe, socket_path=sock_path, thread_id=thread_id, store=store,
-                        stop_event=stop, interval=0.01, env=env, include_image=True), 20)
+                    args = SimpleNamespace(codex_exe=exe, socket=sock_path, thread=thread_id,
+                                           interval=0.01, include_synthetic_image=True)
+                    result = await asyncio.wait_for(run_cli(args), 20)
                     retained = mcp_server.get_simulated_phone_frame(2)
                     self.assertEqual(json.loads(retained[0].text)["event_id"], 2)
                     frame = base64.b64decode(retained[1].data)

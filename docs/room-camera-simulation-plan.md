@@ -22,10 +22,7 @@ States: pending, in progress, completed, negative result, blocked.
    tests; final `08dc124` passed 62/62 independent targeted tests, including
    synthetic HA/MCP/store/hook and a separate output-budget probe. These do not
    prove live delivery, physical alignment, or real phone-camera operation.
-3. **in progress** — Representation research and evaluation. Owner: Luna;
-   active goal: simulator-backed room/camera context; worktree:
-   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
-   Compare compact
+3. **pending** — Representation research and evaluation. Compare compact
    contours/text with resized images on synthetic fixtures, recording size,
    errors and information lost. Do not assert that edges identify objects or
    imply a fixed token cost. Preserve an explicitly chosen image fallback.
@@ -33,7 +30,10 @@ States: pending, in progress, completed, negative result, blocked.
    camera source for the intended Redmi 9, with explicit start/stop, privacy,
    local transport, and version-specific background restrictions. Device model,
    installed Android version, permissions, and live compatibility remain unverified.
-5. **pending** — Automatic delivery to a selected chat. The current hook emits
+5. **in progress** — Automatic delivery to a selected chat. Owner: Luna;
+   active goal: simulator-backed room/camera context; worktree:
+   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
+   The current hook emits
    context only on a later hook event and does not start a turn. Design an
    explicit opt-in destination and validate automatic map, movement and frame
    delivery first against a synthetic recipient, including stop and failure
@@ -44,7 +44,13 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Stage 3. Map conversion and synthetic camera events are integrated and
+Stage 5. Explicit command-line launcher candidate `3babc30` passed 3/3
+independent tests; `893dd2f` was source-reviewed. The local synthetic
+app-server smoke passed through its `_run` function, not CLI argument parsing.
+The launcher is not enabled or connected to a live chat. A configured source
+name without complete settings may still initialize the local database before
+refresh rejects the settings. Map
+conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
 synthetic comparison independently verified on `ad335fa` (probe exit 0).
 An additional generated-frame comparison of raw edge grids and text RLE was
@@ -125,8 +131,7 @@ device or model.
 
 ## Next
 
-After the current encoding comparison is reviewed and integrated, continue the
-opt-in delivery mechanism and permission-based phone source;
+Continue the opt-in delivery mechanism and permission-based phone source;
 the existing fake-recipient experiment is not live delivery. Higher-entropy
 inputs and capture-side resizing still need
 assessment; the one uniform-frame peak is not general. Do not claim that a

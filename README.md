@@ -278,6 +278,28 @@ unconfirmed. Cancellation during process creation is not covered by this claim.
 A cleanup error can replace a pending cancellation; its delivery outcome must
 still be reconciled before restarting.
 
+An explicit command-line launcher is available for a known socket and loaded
+thread. It never discovers a chat or starts a model turn. Configure the source
+in the calling process first; `--enable-configured-source` authorizes polling
+that configured source and can therefore contact a real device. For simulation,
+use a loopback source and a separate temporary `LOCALAPPDATA` directory. The
+launcher initializes the default local database before connecting. For example,
+with placeholder paths and a chosen interval:
+
+```powershell
+& .\.venv\Scripts\python.exe -m room_context_bridge.cli `
+  --codex-exe '<codex.exe>' --socket '<socket path>' --thread '<loaded thread ID>' `
+  --interval 5 --enable-configured-source
+```
+
+The example interval is not a calibrated default. Ctrl+C requests a graceful
+stop; an in-flight refresh or injection must finish and a stuck refresh can
+delay exit. An uncertain or interrupted delivery requires reconciliation before
+restarting. Only the caller's explicit `--include-synthetic-image` attaches a
+retained synthetic JPEG; injected content may persist in the selected chat.
+Arguments can be visible in the local process list. No Desktop socket has been
+identified or enabled by the launcher.
+
 ```powershell
 & .\.venv\Scripts\python.exe -m pip install ".[codex-attach]"
 ```
