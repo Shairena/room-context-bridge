@@ -256,6 +256,8 @@ Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
   establish that this timeout is not a total response deadline; timings vary.
   This does not test a real phone or Home Assistant.
   Independent reproduction at `04efa8c` returned in 6.08 seconds (exit 0).
+  The probe and documentation are installed at `db485de` and published at
+  `9b5f03d`, sharing tree `ac4c343`.
   Python documents this timeout for blocking socket operations, not as a
   total deadline: https://docs.python.org/3.12/library/urllib.request.html#urllib.request.urlopen
   (accessed 2026-12-06). A future phone path needs a
