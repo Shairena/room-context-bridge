@@ -46,7 +46,8 @@ independent scoped tests at `1c76f61`; installed `e6961e5` and public
 `35df96a` share tree `c4a5832`.
 It renders a new image rather than recovering the original, and does not prove
 delivery to a model. The event-ID-based simulated phone source passed 102/102
-independent Python tests at `b6b82e4`; installation and publication are pending.
+independent Python tests at `b6b82e4`; installed `ba79262` and public `6281a19`
+share tree `35a4f110`.
 It never contacts a device. Further comparison remains. Real
 phone-camera integration is not yet implemented. Android/image-processing
 sources were researched below.
