@@ -49,7 +49,8 @@ independent tests; `893dd2f` was source-reviewed. The local synthetic
 app-server smoke passed through its `_run` function, not CLI argument parsing.
 The launcher is not enabled or connected to a live chat. A configured source
 name without complete settings may still initialize the local database before
-refresh rejects the settings. Map
+refresh rejects the settings. Installed `ee17153` and public `b3cef171` share
+tree `29ef4b9`. Map
 conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
 synthetic comparison independently verified on `ad335fa` (probe exit 0).
