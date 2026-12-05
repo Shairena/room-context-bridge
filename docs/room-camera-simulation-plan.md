@@ -272,6 +272,15 @@ Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
   passed independent synthetic reproduction and 3/3 owned-job tests at
   `9d2e9cd`; the independent small-response samples were 0.64-0.91s. Installed
   `c1543fb` and public `6767e5c` share tree `03c49f7`.
+- `experiments/bounded_ha_probe.py` explores chunked parent-side reading with a
+  limit on its own bytearray, a post-spawn async timeout, and shielded cleanup.
+  A local synthetic smoke passed small/1-MiB replies, slow timeout and overflow;
+  two focused boundary/cancellation tests passed locally and independently at
+  `040a9ac`. Independent fake-process probes also covered repeated cancellation,
+  overflow without a partial body, and surfaced kill/wait errors. The buffers
+  outside that bytearray, process creation and OS cleanup
+  are not covered by a hard memory or total-time guarantee; see
+  `ha-deadline-probe.md`. Production HA and phone paths are unchanged.
 - Android camera access requires runtime permission and can have foreground
   service restrictions depending on the device and OS version:
   https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start

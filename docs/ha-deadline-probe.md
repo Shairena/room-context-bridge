@@ -24,6 +24,26 @@ isolated small, 610 ms isolated 1 MiB, and a slow-response timeout 3015 ms
 after spawn; the three test-owned Job Object tests passed. These remain
 measurements on this host and synthetic fixtures, not a general benchmark.
 
+`bounded_ha_probe.py` is a separate experimental parent that reads stdout in
+chunks instead of `communicate`. Its own bytearray stops at the configured
+limit plus one byte; this is not a bound on process RSS or on the internal
+`StreamReader` and pipe buffers. On one local run, the 26-byte and 1-MiB
+synthetic replies passed, a slow reply timed out after 3015 ms from spawn,
+and an oversized writer was rejected with 65,537 bytes collected against a
+65,536-byte limit. Two focused local tests covered the size boundary and
+repeated cancellation during mock cleanup. Independent review of `040a9ac`
+passed both tests and reproduced the loopback probe: small 656 ms, 1 MiB
+750 ms, slow timeout 3016 ms and overflow at 65,537 bytes. Additional fake
+process probes covered cancellation of `isolated` plus three repeated cancels,
+no partial body on overflow, and surfaced kill/wait errors. An initial custom
+fixture accidentally blocked `wait` after kill; its corrected run is the one
+reported here. These are not measurements of actual phone or HA behavior.
+
+The async timeout covers waiting on pipes and the wrapper after process spawn;
+it cannot preempt synchronous JSON/base64 decoding, process creation, or
+an OS cleanup failure. A failed kill or wait is an error, not proof that all
+descendants exited. This experiment does not change the production HA reader.
+
 The deadline starts after `Popen` returns, includes worker startup and response
 handling, and cannot bound process creation or an OS-level kill failure. The
 test-owned Job Object's cleanup was tested separately on synthetic children;
