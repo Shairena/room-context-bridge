@@ -11,6 +11,14 @@ from pathlib import Path
 
 @unittest.skipUnless(os.name == "nt", "Windows job objects only")
 class OwnedCliJobTests(unittest.TestCase):
+    def test_explicit_stdin_forwarding_to_synthetic_child(self):
+        wrapper = Path(__file__).with_name("owned_cli_job.py")
+        code = "import sys; data=sys.stdin.buffer.read(); print(len(data))"
+        result = subprocess.run([sys.executable, "-B", str(wrapper), "--forward-stdin",
+                                 sys.executable, "-B", "-c", code], input=b"synthetic-only", capture_output=True,
+                                timeout=15, creationflags=subprocess.CREATE_NO_WINDOW, check=False)
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, b"14"))
+
     def test_killing_wrapper_stops_its_own_child(self):
         wrapper = Path(__file__).with_name("owned_cli_job.py")
         child_code = "import os,time; print(os.getpid(),flush=True); time.sleep(60)"

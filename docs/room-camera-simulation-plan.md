@@ -263,6 +263,14 @@ Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
   (accessed 2026-12-06). A future phone path needs a
   total deadline and explicit cancellation/cleanup semantics; wrapping an
   arbitrary blocking callback in a timed thread alone would not stop it.
+- `experiments/isolated_ha_probe.py` explores a test-owned Windows subprocess
+  deadline without changing the HA reader. One local synthetic run stopped the
+  slow response after 3s from spawn, while small successful isolated requests
+  took roughly 0.58-0.63s versus a direct mean of 0.063s. See
+  `ha-deadline-probe.md` for limits, including unbounded parent buffering before
+  its size check. It is not a production or physical-device implementation and
+  passed independent synthetic reproduction and 3/3 owned-job tests at
+  `9d2e9cd`; the independent small-response samples were 0.64-0.91s.
 - Android camera access requires runtime permission and can have foreground
   service restrictions depending on the device and OS version:
   https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start

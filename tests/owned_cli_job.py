@@ -37,6 +37,11 @@ class Accounting(ctypes.Structure):
 def main(argv):
     if os.name != "nt" or not argv:
         return 4
+    forward_stdin = argv[0] == "--forward-stdin"
+    if forward_stdin:
+        argv = argv[1:]
+    if not argv:
+        return 4
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
     kernel.CreateJobObjectW.restype = wintypes.HANDLE
@@ -71,7 +76,7 @@ def main(argv):
         if not kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess()):
             return 4
         assigned = True
-        result = subprocess.run(argv, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        result = subprocess.run(argv, stdin=None if forward_stdin else subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 creationflags=subprocess.CREATE_NO_WINDOW, check=False)
         accounting = Accounting()
         deadline = time.monotonic() + 2
