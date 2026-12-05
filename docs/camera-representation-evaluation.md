@@ -35,6 +35,36 @@ Edges can still reveal sensitive information and are not anonymization. A
 resized image can preserve color and detail that the text grid loses, but may
 also reveal more; no real-image fallback or privacy decision is implied here.
 
+## Text Encoding Probe
+
+`experiments/compare_edge_encodings.py` generates 64 synthetic phone frames,
+converts each to the current 18-by-12 edge grid, and round-trips a text RLE
+alternative. On Python 3.12.13, Pillow 13.0.0, and tiktoken 0.12.0 with
+`o200k_base`, the following counts exclude context headers and RLE decoding
+instructions:
+
+| Representation | UTF-8 bytes per grid | Tokens per grid, mean |
+| --- | ---: | ---: |
+| Existing grid | 227 | 71.66 |
+| Text RLE | 156-186; mean 175.27 | 171.91 |
+
+All 64 RLE strings used more tokens than their grid counterparts. No adjacent
+edge grids were identical in this sample. The RLE result is therefore not
+adopted; fewer bytes did not imply fewer tokens for this encoding and fixture.
+It also requires decoding instructions, not included in the counts. This is
+not a measurement of another tokenizer, real images, model comprehension,
+image-input cost, or total chat cost. Identical edges do not imply identical
+scenes. The full encoding details and source are in the script.
+
+The script runs without tiktoken for byte counts. To add token counts, install
+`tiktoken==0.12.0` separately and pass `--token-cache` pointing to an existing
+cache with the verified `o200k_base` vocabulary. The script reads the vocabulary
+once, checks its SHA-256, and supplies those bytes to the tokenizer without a
+cache download. OpenAI's tokenizer and
+encoding source: https://github.com/openai/tiktoken and
+https://github.com/openai/tiktoken/blob/main/tiktoken_ext/openai_public.py
+(accessed 2026-12-05).
+
 ## One Windows Memory Probe
 
 An independent probe on source `10dfd9c` (tree `00ec54aa`) generated one

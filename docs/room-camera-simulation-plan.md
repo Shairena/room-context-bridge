@@ -22,7 +22,10 @@ States: pending, in progress, completed, negative result, blocked.
    tests; final `08dc124` passed 62/62 independent targeted tests, including
    synthetic HA/MCP/store/hook and a separate output-budget probe. These do not
    prove live delivery, physical alignment, or real phone-camera operation.
-3. **pending** — Representation research and evaluation. Compare compact
+3. **in progress** — Representation research and evaluation. Owner: Luna;
+   active goal: simulator-backed room/camera context; worktree:
+   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
+   Compare compact
    contours/text with resized images on synthetic fixtures, recording size,
    errors and information lost. Do not assert that edges identify objects or
    imply a fixed token cost. Preserve an explicitly chosen image fallback.
@@ -30,10 +33,7 @@ States: pending, in progress, completed, negative result, blocked.
    camera source for the intended Redmi 9, with explicit start/stop, privacy,
    local transport, and version-specific background restrictions. Device model,
    installed Android version, permissions, and live compatibility remain unverified.
-5. **in progress** — Automatic delivery to a selected chat. Owner: Luna; active
-   goal: simulator-backed room/camera context; worktree:
-   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
-   The current hook emits
+5. **pending** — Automatic delivery to a selected chat. The current hook emits
    context only on a later hook event and does not start a turn. Design an
    explicit opt-in destination and validate automatic map, movement and frame
    delivery first against a synthetic recipient, including stop and failure
@@ -44,9 +44,14 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Stage 5. Map conversion and synthetic camera events are integrated and
+Stage 3. Map conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
 synthetic comparison independently verified on `ad335fa` (probe exit 0).
+An additional generated-frame comparison of raw edge grids and text RLE was
+independently verified at `446e230` (2/2 tests and offline cache race probes).
+It found RLE used more `o200k_base` tokens on all 64 synthetic frames despite
+using fewer bytes. It does not change the production context format; other
+models, real images and visual comprehension remain untested.
 An explicit typed-image fallback for synthetic reconstructions passed 43/43
 independent scoped tests at `1c76f61`; installed `e6961e5` and public
 `35df96a` share tree `c4a5832`.
@@ -116,7 +121,8 @@ device or model.
 
 ## Next
 
-Connect an opt-in delivery mechanism and a permission-based phone source;
+After the current encoding comparison is reviewed and integrated, continue the
+opt-in delivery mechanism and permission-based phone source;
 the existing fake-recipient experiment is not live delivery. Higher-entropy
 inputs and capture-side resizing still need
 assessment; the one uniform-frame peak is not general. Do not claim that a
