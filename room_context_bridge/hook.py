@@ -33,11 +33,22 @@ def prepare_hook_output(
     if event_name == "UserPromptSubmit" and previous and previous[0] == fingerprint:
         return None, None
     include_map = event_name == "SessionStart" or previous is None or previous[1] != map_fingerprint
+    previous_position = None
+    # shortcut: search 20 changed states; expand only if longer pose-only runs need it.
+    history = store.history(limit=20)
+    if history and history[-1].state.fingerprint() == fingerprint:
+        for entry in reversed(history[:-1]):
+            candidate = entry.state
+            if candidate.map_fingerprint() != map_fingerprint or candidate.pose.source != state.pose.source:
+                break
+            if (candidate.pose.x_m, candidate.pose.y_m) != (state.pose.x_m, state.pose.y_m):
+                previous_position = candidate
+                break
     output = {
         "hookSpecificOutput": {
             "hookEventName": event_name,
             "additionalContext": render_context(
-                state, include_map=include_map, max_bytes=MAX_CONTEXT_BYTES
+                state, include_map=include_map, previous=previous_position, max_bytes=MAX_CONTEXT_BYTES
             ),
         }
     }

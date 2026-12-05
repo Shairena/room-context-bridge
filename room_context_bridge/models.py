@@ -57,15 +57,61 @@ class RoomEdge:
 
 
 @dataclass(frozen=True)
+class GridLayout:
+    """Explicit map cells, with the origin at the lower-left outside corner."""
+
+    rows: tuple[str, ...]
+    cell_size_m: float
+    origin_x_m: float
+    origin_y_m: float
+    legend: tuple[tuple[str, str], ...]
+
+    def __post_init__(self) -> None:
+        if (not isinstance(self.rows, (tuple, list)) or not isinstance(self.legend, (tuple, list))
+                or any(not isinstance(item, (tuple, list)) for item in self.legend)):
+            raise ValueError("grid rows and legend must be sequences")
+        object.__setattr__(self, "rows", tuple(self.rows))
+        object.__setattr__(self, "legend", tuple(tuple(item) for item in self.legend))
+        if (not self.rows or len(self.rows) > 40 or not isinstance(self.rows[0], str)
+                or not 1 <= len(self.rows[0]) <= 80
+                or any(not isinstance(row, str) or len(row) != len(self.rows[0])
+                       or any(ord(char) < 32 or ord(char) > 126 or char == "@" for char in row)
+                       for row in self.rows)):
+            raise ValueError("grid rows must be rectangular printable ASCII without @")
+        for value, name in ((self.cell_size_m, "cell_size_m"), (self.origin_x_m, "origin_x_m"),
+                            (self.origin_y_m, "origin_y_m")):
+            _finite(value, name)
+        if self.cell_size_m <= 0:
+            raise ValueError("cell_size_m must be positive")
+        keys = set()
+        for item in self.legend:
+            if len(item) != 2:
+                raise ValueError("grid legend entries require a symbol and description")
+            symbol, description = item
+            if (not isinstance(symbol, str) or len(symbol) != 1 or not 32 <= ord(symbol) <= 126
+                    or symbol == "@" or symbol in keys):
+                raise ValueError("grid legend symbols must be unique printable ASCII without @")
+            _require_label(description, "grid legend description")
+            if not description.isprintable():
+                raise ValueError("grid legend descriptions must be printable")
+            keys.add(symbol)
+        if set("".join(self.rows)) - keys:
+            raise ValueError("every grid symbol must have a legend entry")
+
+
+@dataclass(frozen=True)
 class RoomMap:
     id: str
     source: str
     nodes: tuple[RoomNode, ...]
     edges: tuple[RoomEdge, ...]
+    layout: GridLayout | None = None
 
     def __post_init__(self) -> None:
         _require_id(self.id, "map id")
         _require_id(self.source, "map source")
+        if self.layout is not None and not isinstance(self.layout, GridLayout):
+            raise ValueError("layout must be a GridLayout")
         object.__setattr__(self, "nodes", tuple(self.nodes))
         object.__setattr__(self, "edges", tuple(self.edges))
         node_ids = [node.id for node in self.nodes]
@@ -109,7 +155,7 @@ class RoomState:
                 raise ValueError("current node_id is not present in the map")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        value = {
             "map": {
                 "id": self.room_map.id,
                 "source": self.room_map.source,
@@ -129,17 +175,28 @@ class RoomState:
             },
             "node_id": self.node_id,
         }
+        if self.room_map.layout is not None:
+            layout = self.room_map.layout
+            value["map"]["layout"] = {
+                "rows": list(layout.rows), "cell_size_m": layout.cell_size_m,
+                "origin_x_m": layout.origin_x_m, "origin_y_m": layout.origin_y_m,
+                "legend": [list(item) for item in layout.legend],
+            }
+        return value
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> RoomState:
         try:
             map_data = value["map"]
             pose_data = value["pose"]
+            layout_data = map_data.get("layout")
+            layout = GridLayout(**layout_data) if layout_data is not None else None
             room_map = RoomMap(
                 id=map_data["id"],
                 source=map_data["source"],
                 nodes=tuple(RoomNode(**node) for node in map_data["nodes"]),
                 edges=tuple(RoomEdge(**edge) for edge in map_data["edges"]),
+                layout=layout,
             )
             pose = Pose(
                 x_m=pose_data["x_m"],

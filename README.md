@@ -22,6 +22,24 @@ python -m venv .venv
 
 The simulator writes to `%LOCALAPPDATA%\RoomContextBridge\room_state.sqlite3`. It does not erase prior history. Consecutive identical states do not add duplicate events; running the route again appends its changes. Synthetic timestamps advance from the latest stored observation and may be ahead of the wall clock. The current state retains the latest observation time even if its values are unchanged; older observations and conflicting states with the same timestamp are rejected. Use a separate data directory for real observations: the simulator replaces the current state with synthetic data. Do not run simulator instances concurrently against the same database: a route may fail after being partially recorded.
 
+The synthetic route includes an explicitly designed grid with walls, doorways,
+rooms, furniture, dimensions, and a 0.5 m cell size. On initial delivery the
+hook shows a text grid, origin at the lower-left outside corner, with x growing
+right and y growing up; `@` marks the vacuum's cell, and the original cell
+symbol is recorded alongside it. Grid indices start at zero. Subsequent changed
+positions include the current observation and, when available, the previous
+distinct stored position and its observation time. The previous position is
+searched among the last 20 changed states and only within the same map and
+source. Repeated identical positions are not added to history, so their most
+recent observation time is not necessarily the previous distinct position's
+timestamp. If the grid does not fit the hook's context limit, it is omitted
+with an explicit marker; `get_room_map` can still return the stored grid.
+
+Older maps with no grid remain valid and are reported as having no supplied
+geometry. The grid is a representation of provided data, not a reconstruction
+from room names, a vacuum image, or camera frames. The Home Assistant and
+Valetudo readers currently do not populate this stored grid or drive the hook.
+
 ## Connect MCP to Codex manually
 
 Add this to `%USERPROFILE%\.codex\config.toml`, replacing `C:/path/to/room-context-bridge` with the actual absolute project path, then restart the Codex desktop app:

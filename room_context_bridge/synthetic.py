@@ -4,7 +4,7 @@ import argparse
 import json
 from datetime import datetime, timedelta, timezone
 
-from .models import Pose, RoomEdge, RoomMap, RoomNode, RoomState
+from .models import GridLayout, Pose, RoomEdge, RoomMap, RoomNode, RoomState
 from .storage import StateStore
 
 
@@ -17,6 +17,16 @@ SYNTHETIC_MAP = RoomMap(
         RoomNode("living-room", "Living room (synthetic)"),
     ),
     edges=(RoomEdge("hall", "kitchen"), RoomEdge("hall", "living-room")),
+    layout=GridLayout(
+        rows=("##########", "#LLL#KKKK#", "#LLS#KTKK#", "#LLL#KKKK#",
+              "###+HH+###", "#HHHHHHHH#", "#HHHHHHHH#", "##########"),
+        cell_size_m=0.5,
+        origin_x_m=-2.0,
+        origin_y_m=-1.5,
+        legend=(("#", "wall"), ("+", "doorway"), ("H", "hall; irregular, bounding box 4 x 1.5 m"),
+                ("L", "living room; 1.5 x 1.5 m"), ("S", "sofa in living room"),
+                ("K", "kitchen; 2 x 1.5 m"), ("T", "table in kitchen")),
+    ),
 )
 
 _ROUTE = (

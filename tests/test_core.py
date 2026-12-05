@@ -114,7 +114,7 @@ class ContextTests(unittest.TestCase):
         text = render_context(state, include_map=True)
         self.assertIn("x=1m y=2m", text)
         self.assertIn("quality=ok", text)
-        self.assertIn("[truncated]", text)
+        self.assertIn("[ROOM_MAP_OMITTED]", text)
         self.assertLessEqual(len(text.encode("utf-8")), 1024)
 
     def test_synthetic_source_is_marked_and_utf8_size_is_bounded(self):
