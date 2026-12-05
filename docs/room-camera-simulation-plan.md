@@ -42,7 +42,8 @@ Stage 3. Map conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
 synthetic comparison independently verified on `ad335fa` (probe exit 0).
 An explicit typed-image fallback for synthetic reconstructions passed 43/43
-independent scoped tests at `1c76f61`; integration and publication are pending.
+independent scoped tests at `1c76f61`; installed `e6961e5` and public
+`35df96a` share tree `c4a5832`.
 It renders a new image rather than recovering the original, and does not prove
 delivery to a model. Further comparison remains. Real
 phone-camera integration is not yet implemented. Android/image-processing
