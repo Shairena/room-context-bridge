@@ -89,6 +89,12 @@ def _frame_relation(trigger: RoomState, current: RoomState | None) -> str:
     return "same" if previous_key == current_key else "different"
 
 
+def _camera_status(raw: str) -> tuple[str, str]:
+    if raw.endswith("_phone"):
+        return raw[:-6], "simulated_phone"
+    return raw, "synthetic"
+
+
 class StateStore:
     def __init__(self, db_path: str | Path | None = None, *, create: bool = True):
         self.path = Path(db_path) if db_path is not None else default_database_path()
@@ -116,9 +122,12 @@ class StateStore:
         finally:
             connection.close()
 
-    def record(self, state: RoomState, *, queue_synthetic_camera: bool = False) -> bool:
-        if type(queue_synthetic_camera) is not bool:
-            raise ValueError("queue_synthetic_camera must be boolean")
+    def record(self, state: RoomState, *, queue_synthetic_camera: bool = False,
+               simulated_phone: bool = False) -> bool:
+        if type(queue_synthetic_camera) is not bool or type(simulated_phone) is not bool:
+            raise ValueError("camera options must be boolean")
+        if simulated_phone and not queue_synthetic_camera:
+            raise ValueError("simulated phone requires camera queue")
         state_json = json.dumps(
             state.to_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":")
         )
@@ -161,6 +170,8 @@ class StateStore:
                 compatible = _frame_key(previous) is not None and _frame_key(previous) == _frame_key(state)
                 lost = "lost" in {previous.pose.quality, state.pose.quality}
                 status = "position_lost" if lost else "pending" if compatible else "frame_changed"
+                if simulated_phone:
+                    status += "_phone"
                 connection.execute("INSERT INTO synthetic_camera_events(history_id, status) VALUES(?, ?)",
                                    (cursor.lastrowid, status))
             connection.execute(
@@ -179,14 +190,15 @@ class StateStore:
             if not exists:
                 return None
             row = connection.execute(
-                "SELECT e.history_id, h.state_json FROM synthetic_camera_events e "
-                "JOIN movement_history h ON h.id=e.history_id WHERE e.status='pending' "
+                "SELECT e.history_id, e.status, h.state_json FROM synthetic_camera_events e "
+                "JOIN movement_history h ON h.id=e.history_id WHERE e.status IN ('pending', 'pending_phone') "
                 "ORDER BY e.history_id LIMIT 1"
             ).fetchone()
             if row is None:
                 return None
-            connection.execute("UPDATE synthetic_camera_events SET status='processing' WHERE history_id=?",
-                               (row["history_id"],))
+            status = "processing_phone" if row["status"] == "pending_phone" else "processing"
+            connection.execute("UPDATE synthetic_camera_events SET status=? WHERE history_id=?",
+                               (status, row["history_id"]))
             return row["history_id"], RoomState.from_dict(json.loads(row["state_json"]))
 
     def finish_synthetic_camera_event(self, event_id: int, *, edges: str | None,
@@ -197,11 +209,16 @@ class StateStore:
         if (edges is None) != (captured_at is None):
             raise ValueError("camera result needs both edges and capture time")
         with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT status FROM synthetic_camera_events WHERE history_id=?", (event_id,)).fetchone()
+            if row is None or row["status"] not in {"processing", "processing_phone"}:
+                raise ValueError("camera event is not processing")
+            suffix = "_phone" if row["status"] == "processing_phone" else ""
             cursor = connection.execute(
                 "UPDATE synthetic_camera_events SET status=?, captured_at=?, edges=? "
-                "WHERE history_id=? AND status='processing'",
-                ("failed" if edges is None else "ready", _timestamp(captured_at) if captured_at else None,
-                 edges, event_id),
+                "WHERE history_id=? AND status=?",
+                (("failed" if edges is None else "ready") + suffix,
+                 _timestamp(captured_at) if captured_at else None, edges, event_id, row["status"]),
             )
             if cursor.rowcount != 1:
                 raise ValueError("camera event is not processing")
@@ -220,7 +237,7 @@ class StateStore:
                 "SELECT e.history_id, e.status, e.captured_at, e.edges, h.state_json, 0 AS later_exists, 1 AS is_deferred "
                 "FROM synthetic_camera_deferred d JOIN synthetic_camera_events e ON e.history_id=d.history_id "
                 "JOIN movement_history h ON h.id=e.history_id "
-                "WHERE d.session_id=? AND e.status NOT IN ('pending', 'processing') "
+                "WHERE d.session_id=? AND e.status NOT IN ('pending', 'processing', 'pending_phone', 'processing_phone') "
                 "ORDER BY e.history_id LIMIT 1", (session_id,)
             ).fetchone()
             if row is None:
@@ -233,6 +250,7 @@ class StateStore:
             if row is None:
                 return None
             event = dict(row)
+            event["status"], event["camera_source"] = _camera_status(event["status"])
             state = RoomState.from_dict(json.loads(event.pop("state_json")))
             event["frame_key_vs_current"] = _frame_relation(state, current_state)
             event["trigger"] = {"x_m": state.pose.x_m, "y_m": state.pose.y_m,
@@ -248,7 +266,7 @@ class StateStore:
             if not exists:
                 return 0
             row = connection.execute(
-                "SELECT COUNT(*) AS count FROM synthetic_camera_events WHERE status IN ('pending', 'processing')"
+                "SELECT COUNT(*) AS count FROM synthetic_camera_events WHERE status IN ('pending', 'processing', 'pending_phone', 'processing_phone')"
             ).fetchone()
             return row["count"]
 
@@ -267,6 +285,7 @@ class StateStore:
             if row is None:
                 return None
             event = dict(row)
+            event["status"], event["camera_source"] = _camera_status(event["status"])
             state = RoomState.from_dict(json.loads(event.pop("state_json")))
             current = connection.execute("SELECT state_json FROM current_state WHERE singleton = 1").fetchone()
             current_state = RoomState.from_dict(json.loads(current["state_json"])) if current else None

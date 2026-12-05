@@ -280,6 +280,34 @@ class HomeAssistantGridIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["reason"], "home_assistant_grid_configuration_required")
         read.assert_not_called()
 
+    async def test_simulated_phone_event_flows_through_mcp_and_hook(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE") if key in os.environ}
+            root = str(Path(__file__).resolve().parents[1])
+            env.update({"LOCALAPPDATA": directory, "PYTHONPATH": root, "ROOM_CONTEXT_VACUUM_SOURCE": "home_assistant",
+                        "ROOM_CONTEXT_HA_ID": "simulated", "ROOM_CONTEXT_HA_URL": self.url,
+                        "ROOM_CONTEXT_HA_ENTITY": "camera.synthetic_map", "ROOM_CONTEXT_HA_TOKEN": "synthetic-token",
+                        "ROOM_CONTEXT_HA_GRID_SETTINGS": json.dumps(_settings()),
+                        "ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone"})
+            params = StdioServerParameters(command=sys.executable, args=["-B", "-m", "room_context_bridge.mcp_server"],
+                                           cwd=root, env=env)
+            async with Client(params) as client:
+                result = await client.call_tool("refresh_vacuum_state", {})
+                self.assertTrue(json.loads(result.content[0].text)["changed"])
+                self.server.state["attributes"]["vacuum_position"]["x"] = 100
+                result = await client.call_tool("refresh_vacuum_state", {})
+                self.assertEqual(json.loads(result.content[0].text)["synthetic_camera"]["ready"], 1)
+                result = await client.call_tool("get_synthetic_camera_reconstruction", {"event_id": 2})
+                self.assertEqual([block.type for block in result.content], ["text", "image"])
+                note = json.loads(result.content[0].text)
+                self.assertEqual((note["camera_source"], note["phone_position"], note["physical_camera"]),
+                                 ("simulated_phone", "unknown", False))
+                output = subprocess.run([sys.executable, "-B", "-m", "room_context_bridge.hook", "--session-id", "s1"],
+                                        input=json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s1"}),
+                                        text=True, capture_output=True, check=True, timeout=10, cwd=root, env=env)
+                context = json.loads(output.stdout)["hookSpecificOutput"]["additionalContext"]
+                self.assertIn("camera_source=simulated_phone phone_position=unknown", context)
+
     async def test_unknown_camera_source_does_not_read(self):
         env = {"ROOM_CONTEXT_VACUUM_SOURCE": "home_assistant", "ROOM_CONTEXT_CAMERA_SOURCE": "redmi"}
         with patch.dict(os.environ, env, clear=True), patch.object(mcp_server, "read_home_assistant") as read:

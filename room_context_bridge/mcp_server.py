@@ -91,7 +91,7 @@ def get_synthetic_camera_event(event_id: int) -> str:
 @mcp.tool(structured_output=False)
 def get_synthetic_camera_reconstruction(event_id: int) -> list[TextContent | ImageContent]:
     """Explicitly render a new synthetic image for a ready event, never a saved frame."""
-    from .synthetic_camera import render_synthetic_frame
+    from .synthetic_camera import render_simulated_phone_frame, render_synthetic_frame
 
     store = _store()
     if store is None:
@@ -100,9 +100,11 @@ def get_synthetic_camera_reconstruction(event_id: int) -> list[TextContent | Ima
     if event is None or event["status"] != "ready":
         raise ValueError("synthetic_event_unavailable")
     trigger = event["trigger"]
-    data = render_synthetic_frame(trigger["x_m"], trigger["y_m"])
+    data = (render_simulated_phone_frame(event_id) if event["camera_source"] == "simulated_phone"
+            else render_synthetic_frame(trigger["x_m"], trigger["y_m"]))
     note = json.dumps({"event_id": event_id, "kind": "synthetic_reconstruction",
                        "historical_frame_match": "unknown", "physical_camera": False,
+                       "camera_source": event["camera_source"], "phone_position": "unknown",
                        "frame_key_vs_current": event["frame_key_vs_current"],
                        "physical_frame_match": "unknown",
                        "trigger": trigger}, separators=(",", ":"))
@@ -156,7 +158,7 @@ def refresh_vacuum_state() -> str:
     """Fetch a configured map and append its explicitly calibrated local state."""
     source = os.environ.get("ROOM_CONTEXT_VACUUM_SOURCE")
     camera_source = os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE", "")
-    if camera_source not in {"", "synthetic"}:
+    if camera_source not in {"", "synthetic", "simulated_phone"}:
         return json.dumps({"available": False, "reason": "unsupported_camera_source"})
     if source not in {"valetudo", "home_assistant"}:
         return json.dumps({"available": False, "reason": "configured_grid_source_required"})
@@ -181,7 +183,8 @@ def refresh_vacuum_state() -> str:
             image, _ = read_home_assistant_image(url, entity, token)
             state = home_assistant_room_state(reading, image, settings, source="home-assistant." + device_id)
         store = StateStore()
-        changed = store.record(state, queue_synthetic_camera=(camera_source == "synthetic"))
+        changed = store.record(state, queue_synthetic_camera=bool(camera_source),
+                               simulated_phone=(camera_source == "simulated_phone"))
     except VacuumSourceError as exc:
         return json.dumps({"available": False, "reason": str(exc)})
     except StaleObservationError:
@@ -189,7 +192,7 @@ def refresh_vacuum_state() -> str:
     except (OSError, sqlite3.Error, ValueError):
         return json.dumps({"available": False, "reason": "vacuum_state_write_failed"})
     result = {"available": True, "changed": changed, "source": source, "time_basis": "received"}
-    if camera_source == "synthetic":
+    if camera_source in {"synthetic", "simulated_phone"}:
         try:
             from .synthetic_camera import process_synthetic_camera_events
             result["synthetic_camera"] = process_synthetic_camera_events(store)

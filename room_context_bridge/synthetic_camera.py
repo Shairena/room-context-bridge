@@ -38,6 +38,22 @@ def render_synthetic_frame(x_m: float, y_m: float) -> bytes:
     return output.getvalue()
 
 
+def render_simulated_phone_frame(event_id: int) -> bytes:
+    """Draw a phone-simulator fixture from its request ID, not robot coordinates."""
+    if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id <= 0:
+        raise ValueError("event_id must be a positive integer")
+    from PIL import Image, ImageDraw
+
+    seed = sha256(str(event_id).encode("ascii")).digest()
+    image = Image.new("RGB", (48, 32), (190, 195, 205))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((8 + seed[0] % 8, 6, 25 + seed[1] % 8, 24), outline=(30, 50, 70), width=2)
+    draw.line((0, 27, 47, 27), fill=(60, 70, 80), width=2)
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
 def edge_text(image_bytes: bytes) -> str:
     """Return contrast edges only; this does not recognize objects or anonymize."""
     from PIL import Image, ImageFilter
@@ -52,7 +68,8 @@ def edge_text(image_bytes: bytes) -> str:
                                  for x in range(EDGE_WIDTH)) for y in range(EDGE_HEIGHT))
 
 
-def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthetic_frame) -> dict:
+def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthetic_frame,
+                                    capture_phone=render_simulated_phone_frame) -> dict:
     """Process a bounded batch; failures remain visible in the event record."""
     ready = failed = 0
     for _ in range(MAX_EVENTS_PER_REFRESH):
@@ -61,7 +78,10 @@ def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthe
             break
         event_id, state = event
         try:
-            frame = capture(state)
+            event_data = store.synthetic_camera_event(event_id)
+            if event_data is None:
+                raise ValueError("synthetic event missing")
+            frame = capture_phone(event_id) if event_data["camera_source"] == "simulated_phone" else capture(state)
             captured_at = datetime.now(timezone.utc)
             edges = edge_text(frame)
         except Exception:

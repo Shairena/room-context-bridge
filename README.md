@@ -236,6 +236,25 @@ not the generated image bytes. They remain in the local database until removed.
 Removing `ROOM_CONTEXT_CAMERA_SOURCE` stops new events, but does not erase
 previous events or prevent a configured hook from delivering them.
 
+For a separate phone-source simulation, set
+`ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`. It generates a synthetic drawing
+from the event request ID, independently of robot coordinates. No phone or
+phone camera is contacted. This flag does not simulate the separate vacuum map:
+`refresh_vacuum_state` still contacts the configured Valetudo or Home Assistant
+source, including the Home Assistant map camera endpoint. Simulator tests must
+use a synthetic loopback map source and a separate temporary database.
+The queue retains which synthetic renderer belongs to each
+event, so existing `synthetic` events keep their previous reconstruction path.
+The simulated phone position and physical relation to the robot remain unknown;
+the generated content is not a prediction of a real room. Event status records
+use a `_phone` suffix internally without changing the SQLite schema. Failures
+are reported as `failed`; this does not implement a real phone timeout.
+Older versions do not understand these new statuses: their worker may ignore
+them and their hook may advance past them. Do not use an older version with a
+database containing simulated-phone events; downgrade is not supported merely
+because the schema is unchanged. The database and its queued events are not
+automatically deleted or converted.
+
 The triggering position time and synthetic generation time are separate clocks:
 their ordering is unverified, and a synthetic route can be ahead of wall time. A
 configured hook emits queued results on later hook events, one at a time per
@@ -258,7 +277,7 @@ an event. None of this proves that an open Codex session or a model received it.
 When edges are insufficient, the explicit MCP tool
 `get_synthetic_camera_reconstruction(event_id)` returns a typed PNG and a
 text provenance block for a ready synthetic event. It makes a new 48-by-32
-synthetic drawing from the saved coordinates using the current renderer; it is
+synthetic drawing using the current event's simulator and renderer; it is
 not a saved historical image and equality to an earlier drawing is unknown.
 It does not access a camera or persist PNG bytes. A client may forward the image
 and position metadata to a remote model provider; whether it does so and whether
