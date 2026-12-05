@@ -10,6 +10,7 @@ import os
 import signal
 
 from .storage import StateStore
+from .source_config import preflight_source_configuration
 
 
 def _interval(value: str) -> float:
@@ -59,11 +60,12 @@ def main(argv: list[str] | None = None) -> int:
         StateStore.validate_session_id("inject:" + args.thread)
     except ValueError:
         parser.error("invalid thread")
-    if os.environ.get("ROOM_CONTEXT_VACUUM_SOURCE") not in {"valetudo", "home_assistant"}:
-        print('{"state":"source_not_configured"}')
-        return 2
-    if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE", "") not in {"", "synthetic", "simulated_phone"}:
-        print('{"state":"unsupported_camera_source"}')
+    reason = preflight_source_configuration(os.environ)
+    if reason is not None:
+        if reason in {"source_not_configured", "unsupported_camera_source"}:
+            print(json.dumps({"state": reason}, separators=(",", ":")))
+        else:
+            print(json.dumps({"state": "invalid_source_configuration", "reason": reason}, separators=(",", ":")))
         return 2
     try:
         result = asyncio.run(_run(args))

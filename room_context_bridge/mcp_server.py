@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sqlite3
 import threading
 from collections import OrderedDict
@@ -16,7 +15,7 @@ from .home_assistant import read_home_assistant, read_home_assistant_image
 from .home_assistant_grid import CalibrationError, home_assistant_room_state, parse_settings
 from .storage import StaleObservationError, StateStore, default_database_path
 from .valetudo_grid import valetudo_room_state
-from .vacuum_sources import VacuumSourceError, read_valetudo, read_xiaomi
+from .vacuum_sources import VacuumSourceError, read_valetudo, read_xiaomi, valid_device_id
 
 
 mcp = MCPServer(
@@ -200,7 +199,7 @@ def refresh_vacuum_state() -> str:
     if source not in {"valetudo", "home_assistant"}:
         return json.dumps({"available": False, "reason": "configured_grid_source_required"})
     device_id = os.environ.get("ROOM_CONTEXT_VALETUDO_ID" if source == "valetudo" else "ROOM_CONTEXT_HA_ID", "")
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,47}", device_id):
+    if not valid_device_id(device_id):
         return json.dumps({"available": False, "reason": f"{source}_device_id_required"})
     try:
         if source == "valetudo":

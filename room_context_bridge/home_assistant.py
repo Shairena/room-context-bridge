@@ -16,7 +16,7 @@ from .vacuum_sources import MAX_MAP_BYTES, VacuumSourceError, _NoRedirect
 MAX_IMAGE_PIXELS = 16_000_000
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
-def _request(base_url: str, entity: str, token: str, path: str) -> tuple[bytes, str]:
+def validate_home_assistant_configuration(base_url: str, entity: str, token: str) -> None:
     try:
         url = urllib.parse.urlsplit(base_url)
         host = url.hostname
@@ -33,6 +33,10 @@ def _request(base_url: str, entity: str, token: str, path: str) -> tuple[bytes, 
             or not re.fullmatch(r"camera\.[a-z0-9_]+", entity)
             or not token or any(ord(c) < 33 or ord(c) > 126 for c in token)):
         raise VacuumSourceError("invalid_home_assistant_configuration")
+
+
+def _request(base_url: str, entity: str, token: str, path: str) -> tuple[bytes, str]:
+    validate_home_assistant_configuration(base_url, entity, token)
     request = urllib.request.Request(base_url.rstrip("/") + path + entity,
                                      headers={"Authorization": "Bearer " + token,
                                               "Accept-Encoding": "identity"})

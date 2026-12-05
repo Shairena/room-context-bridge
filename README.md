@@ -282,8 +282,12 @@ An explicit command-line launcher is available for a known socket and loaded
 thread. It never discovers a chat or starts a model turn. Configure the source
 in the calling process first; `--enable-configured-source` authorizes polling
 that configured source and can therefore contact a real device. For simulation,
-use a loopback source and a separate temporary `LOCALAPPDATA` directory. The
-launcher initializes the default local database before connecting. For example,
+use a loopback source and a separate temporary `LOCALAPPDATA` directory. It
+checks the configured address, ID, and applicable Home Assistant credentials
+and calibration for syntactic validity before initializing the database or
+starting the proxy. This does not verify connectivity, credentials or physical
+calibration. A valid configuration still initializes the default local database
+before checking the loaded thread. For example,
 with placeholder paths and a chosen interval:
 
 ```powershell

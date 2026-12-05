@@ -6,6 +6,7 @@ import json
 import http.client
 import ipaddress
 import os
+import re
 import subprocess
 import threading
 import urllib.error
@@ -24,6 +25,10 @@ MAP_PATH = "/api/v2/robot/state/map"
 
 class VacuumSourceError(Exception):
     """A safe error code without device addresses, credentials or map data."""
+
+
+def valid_device_id(value: str) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,47}", value) is not None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

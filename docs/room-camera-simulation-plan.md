@@ -47,9 +47,10 @@ States: pending, in progress, completed, negative result, blocked.
 Stage 5. Explicit command-line launcher candidate `3babc30` passed 3/3
 independent tests; `893dd2f` was source-reviewed. The local synthetic
 app-server smoke passed through its `_run` function, not CLI argument parsing.
-The launcher is not enabled or connected to a live chat. A configured source
-name without complete settings may still initialize the local database before
-refresh rejects the settings. Installed `ee17153` and public `b3cef171` share
+The launcher is not enabled or connected to a live chat. Preflight candidate
+`0feff19` passed 53/53 independent tests and checks configured source syntax
+before database creation; syntactic checks do not prove source connectivity or correct
+physical calibration. Installed `ee17153` and public `b3cef171` share
 tree `29ef4b9`. Map
 conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
