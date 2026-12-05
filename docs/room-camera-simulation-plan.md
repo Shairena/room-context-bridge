@@ -26,14 +26,16 @@ States: pending, in progress, completed, negative result, blocked.
    contours/text with resized images on synthetic fixtures, recording size,
    errors and information lost. Do not assert that edges identify objects or
    imply a fixed token cost. Preserve an explicitly chosen image fallback.
-4. **in progress** — Phone integration design. Owner: Luna; active goal:
-   simulator-backed room/camera context; worktree:
-   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
+4. **pending** — Phone integration design. The phone transport choice remains
+   open. No real device is accessed during simulation.
    Assess a permission-based Android
    camera source for the intended Redmi 9, with explicit start/stop, privacy,
    local transport, and version-specific background restrictions. Device model,
    installed Android version, permissions, and live compatibility remain unverified.
-5. **pending** — Automatic delivery to a selected chat. The current hook emits
+5. **in progress** — Automatic delivery to a selected chat. Owner: Luna; active
+   goal: simulator-backed room/camera context; worktree:
+   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
+   The current hook emits
    context only on a later hook event and does not start a turn. Design an
    explicit opt-in destination and validate automatic map, movement and frame
    delivery first against a synthetic recipient, including stop and failure
@@ -44,7 +46,17 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Stage 4. Transport-independent simulated-phone reply correlation candidate
+An in-process synthetic wake experiment passed 5/5 independent tests at
+`3a3aa4d`, plus an error-shape probe. It pairs the existing inject operation with a fake `turn/start` after an accepted
+injection, with no wake on a duplicate or after stop. It does not connect to
+Codex, launch a model, validate a real protocol response, or enable automatic
+turns in the application. Wake rejection or uncertain receipt leaves the
+already accepted injection marked; it is not retried automatically. The
+fake recipient simulates accumulated inputs; it is not an app-server and
+does not establish that a real model received or interpreted them.
+
+Stage 5. The phone transport remains undecided. Transport-independent
+simulated-phone reply correlation candidate
 `1452b6e` passed 87/87 independent synthetic tests. It checks matching event ID
 and nonce before image preparation; the legacy bytes callback intentionally
 does not check correlation. Installed `1b185c0` and public `1e2316b3` share
@@ -140,8 +152,10 @@ device or model.
 
 ## Next
 
-After the correlation candidate is checked, continue the permission-based
-phone source and opt-in delivery mechanism;
+Investigate a bounded, explicit opt-in route from
+an accepted injection to a model turn on a synthetic recipient, including
+failure and restart semantics. Then continue the permission-based phone source
+after the transport choice is known;
 the existing fake-recipient experiment is not live delivery. Higher-entropy
 inputs and capture-side resizing still need
 assessment; the one uniform-frame peak is not general. Do not claim that a
