@@ -65,6 +65,7 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
             self.skipTest("install the codex-attach extra to test the socket transport")
         from room_context_bridge.proxy_bridge import run_proxy_bridge
         from room_context_bridge.ws_rpc_client import WebSocketJsonRpcClient
+        from room_context_bridge import mcp_server
 
         if not Path(exe).is_file():
             self.fail("ROOM_CONTEXT_TEST_CODEX_EXE is not a file")
@@ -73,6 +74,36 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(provider.server_close)
         self.addCleanup(provider.shutdown)
         threading.Thread(target=provider.serve_forever, daemon=True).start()
+
+        class MapHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.server.requests.append(self.path)
+                body = json.dumps(self.server.payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        map_server = ThreadingHTTPServer(("127.0.0.1", 0), MapHandler)
+        map_server.requests = []
+        map_server.payload = {
+            "__class": "ValetudoMap", "metaData": {"version": 2},
+            "size": {"x": 500, "y": 400}, "pixelSize": 50,
+            "layers": [
+                {"__class": "MapLayer", "type": "wall", "metaData": {},
+                 "compressedPixels": [0, 0, 10, 0, 7, 10]},
+                {"__class": "MapLayer", "type": "floor", "metaData": {},
+                 "compressedPixels": [v for y in range(1, 7) for v in (1, y, 8)]},
+            ],
+            "entities": [{"__class": "PointMapEntity", "type": "robot_position",
+                          "points": [225, 225], "metaData": {}}],
+        }
+        self.addCleanup(map_server.server_close)
+        self.addCleanup(map_server.shutdown)
+        threading.Thread(target=map_server.serve_forever, daemon=True).start()
         with tempfile.TemporaryDirectory(prefix="rcb-socket-", ignore_cleanup_errors=True) as directory:
             root = Path(directory)
             sock_path = root / "ipc" / "server.sock"
@@ -127,23 +158,11 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(started["result"]["thread"]["ephemeral"])
                 loaded = await second.request("thread/loaded/list", {})
                 self.assertIn(thread_id, loaded["result"]["data"])
-                store = StateStore(root / "state.sqlite3")
-                states, frames, stop = iter(synthetic_states(2)), {}, asyncio.Event()
-
-                def refresh():
-                    store.record(next(states), queue_synthetic_camera=True, simulated_phone=True)
-                    process_synthetic_camera_events(store, on_phone_image=frames.__setitem__)
-                    return '{"available":true}'
-
-                def lookup(_store, event_id):
-                    note = {"available": True, "event_id": event_id, "kind": "synthetic_prepared_frame",
-                            "physical_camera": False, "clock_relation": "unknown"}
-                    return [TextContent(type="text", text=json.dumps(note)),
-                            ImageContent(type="image", mime_type="image/jpeg",
-                                         data=base64.b64encode(frames[event_id]).decode("ascii"))]
-
+                stop = asyncio.Event()
                 async def inject(*args, **kwargs):
-                    result = await inject_room_update(*args, **kwargs, frame_lookup=lookup)
+                    result = await inject_room_update(*args, **kwargs)
+                    if result.get("state") == "injected" and result.get("event_id") is None:
+                        map_server.payload["entities"][0]["points"] = [275, 225]
                     if result.get("event_id") == 2:
                         stop.set()
                     return result
@@ -151,13 +170,28 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
                 async def loop_with_synthetic_inject(**kwargs):
                     return await run_injection_loop(**kwargs, inject_fn=inject)
 
-                with patch("room_context_bridge.proxy_bridge.refresh_default_store", lambda _store: refresh()), \
+                source_env = dict(env, ROOM_CONTEXT_VACUUM_SOURCE="valetudo",
+                                  ROOM_CONTEXT_VALETUDO_URL=f"http://127.0.0.1:{map_server.server_port}",
+                                  ROOM_CONTEXT_VALETUDO_ID="simulated", ROOM_CONTEXT_CAMERA_SOURCE="simulated_phone")
+                with patch.dict(os.environ, source_env, clear=True), \
                      patch("room_context_bridge.proxy_bridge.run_injection_loop", loop_with_synthetic_inject):
+                    store = StateStore()
+
+                    def clear_test_frames(path=str(store.path.resolve())):
+                        with mcp_server._frames_lock:
+                            for key in list(mcp_server._simulated_frames):
+                                if key[0] == path:
+                                    del mcp_server._simulated_frames[key]
+
+                    self.addCleanup(clear_test_frames)
                     result = await asyncio.wait_for(run_proxy_bridge(
                         codex_exe=exe, socket_path=sock_path, thread_id=thread_id, store=store,
                         stop_event=stop, interval=0.01, env=env, include_image=True), 20)
+                    retained = mcp_server.get_simulated_phone_frame(2)
+                    self.assertEqual(json.loads(retained[0].text)["event_id"], 2)
+                    frame = base64.b64decode(retained[1].data)
                 self.assertEqual(result, {"state": "stopped", "cycles": 2})
-                self.assertIn(2, frames)
+                self.assertEqual(map_server.requests, ["/api/v2/robot/state/map"] * 2)
                 read = await first.request("thread/read", {"threadId": thread_id})
                 self.assertEqual(read["result"]["thread"]["id"], thread_id)
                 turn = await first.request("turn/start", {"threadId": thread_id, "input": [
@@ -171,8 +205,10 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(outputs), 2)
                 self.assertIn("[ROOM_GRID]", outputs[0][0]["text"])
                 self.assertIn("event=2", outputs[1][0]["text"])
+                self.assertIn("x=2.75m y=1.75m", outputs[1][0]["text"])
+                self.assertIn("[PREVIOUS_DISTINCT_POSITION] x=2.25m y=1.75m", outputs[1][0]["text"])
                 image_url = next(part["image_url"] for part in outputs[1] if part.get("type") == "input_image")
-                self.assertEqual(base64.b64decode(image_url.split(",", 1)[1]), frames[2])
+                self.assertEqual(base64.b64decode(image_url.split(",", 1)[1]), frame)
             finally:
                 for client in clients:
                     await client.close()

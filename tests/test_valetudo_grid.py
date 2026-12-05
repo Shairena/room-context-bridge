@@ -1,5 +1,9 @@
+import asyncio
+import base64
+import functools
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -88,6 +92,64 @@ class ValetudoGridTests(unittest.IsolatedAsyncioTestCase):
         mixed = valetudo_room_state(read_valetudo(self.url, include_map=True))
         self.assertEqual(mixed.room_map.layout.rows[2][2], "?")
         self.assertIn("passability unknown", render_context(mixed, include_map=True))
+
+    async def test_real_refresh_to_synthetic_recipient(self):
+        from room_context_bridge.injection_loop import refresh_default_store, run_injection_loop
+
+        for include_image in (False, True):
+            with self.subTest(include_image=include_image), tempfile.TemporaryDirectory() as directory:
+                self.server.payload = synthetic_map()
+                self.server.requests.clear()
+                env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE") if key in os.environ}
+                env.update({"LOCALAPPDATA": directory, "ROOM_CONTEXT_VACUUM_SOURCE": "valetudo",
+                            "ROOM_CONTEXT_VALETUDO_URL": self.url, "ROOM_CONTEXT_VALETUDO_ID": "simulated",
+                            "ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone"})
+                with patch.dict(os.environ, env, clear=True):
+                    store, stop, calls = StateStore(), asyncio.Event(), []
+
+                    def clear_test_frames(path=str(store.path.resolve())):
+                        with mcp_server._frames_lock:
+                            for key in list(mcp_server._simulated_frames):
+                                if key[0] == path:
+                                    del mcp_server._simulated_frames[key]
+
+                    self.addCleanup(clear_test_frames)
+
+                    class Recipient:
+                        async def request(_self, method, params):
+                            calls.append((method, params))
+                            if len(calls) == 1:
+                                self.server.payload["entities"][0]["points"] = [275, 225]
+                            elif len(calls) == 2:
+                                stop.set()
+                            return {"result": {}}
+
+                    options = {"include_image": True} if include_image else {}
+                    result = await asyncio.wait_for(run_injection_loop(
+                        rpc=Recipient(), store=store, thread_id="synthetic", stop_event=stop,
+                        interval=0.01, sync_refresh=functools.partial(refresh_default_store, store),
+                        **options), 10)
+                    self.assertEqual(result, {"state": "stopped", "cycles": 2})
+                    self.assertEqual(self.server.requests, [("GET", "/api/v2/robot/state/map")] * 2)
+                    self.assertTrue(all(method == "thread/inject_items" for method, _ in calls))
+                    first = calls[0][1]["items"][0]["output"]
+                    second = calls[1][1]["items"][0]["output"]
+                    self.assertIn("[ROOM_GRID]", first[0]["text"])
+                    self.assertIn("x=2.75m y=1.75m", second[0]["text"])
+                    self.assertIn("[PREVIOUS_DISTINCT_POSITION] x=2.25m y=1.75m", second[0]["text"])
+                    times = re.findall(r"received_at=([^\s]+)", second[0]["text"])
+                    self.assertGreaterEqual(len(times), 2)
+                    self.assertGreater(datetime.fromisoformat(times[0]), datetime.fromisoformat(times[1]))
+                    self.assertIn("[SYNTHETIC_CAMERA]", second[0]["text"])
+                    self.assertIn("event=2", second[0]["text"])
+                    images = [item for item in second if item["type"] == "input_image"]
+                    self.assertEqual(len(images), int(include_image))
+                    if include_image:
+                        retained = mcp_server.get_simulated_phone_frame(2)
+                        note = json.loads(retained[0].text)
+                        self.assertEqual(note["event_id"], 2)
+                        self.assertEqual(base64.b64decode(images[0]["image_url"].split(",", 1)[1]),
+                                         base64.b64decode(retained[1].data))
 
     async def test_four_room_map_fits_complete_hook_context(self):
         walls = [0, 0, 24, 0, 15, 24]

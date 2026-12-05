@@ -172,6 +172,16 @@ was source-reviewed but not independently run. Installed `c1da139` and public
 endpoint. Its caller's source configuration can contact real devices and must
 be synthetic for simulation.
 
+Test-only `6863892` connects a loopback Valetudo fixture to the actual
+`refresh_default_store`, SQLite, simulated-phone worker/cache, and injection.
+Its focused test passed independently in default text-only and explicit JPEG
+modes. The revised two-proxy smoke also uses that actual refresh path: locally
+it delivered the grid, old/new coordinates and exact retained synthetic JPEG
+to a loopback fake provider. It was source-reviewed, not independently run;
+environment proxies do not provide OS-level egress isolation. Cleanup child
+`e4fb94e` passed the focused recheck and a synthetic failure probe. None of
+these results demonstrate real model delivery or physical-device compatibility.
+
 ## Research Notes
 
 - Android camera access requires runtime permission and can have foreground
