@@ -33,7 +33,13 @@ States: pending, in progress, completed, negative result, blocked.
    camera source for the intended Redmi 9, with explicit start/stop, privacy,
    local transport, and version-specific background restrictions. Device model,
    installed Android version, permissions, and live compatibility remain unverified.
-5. **pending** — Independent final acceptance, user-facing documentation,
+5. **pending** — Automatic delivery to a selected chat. The current hook emits
+   context only on a later hook event and does not start a turn. Design an
+   explicit opt-in destination and validate automatic map, movement and frame
+   delivery first against a synthetic recipient, including stop and failure
+   behavior. Do not equate hook output with actual delivery, and do not enable
+   delivery to a real chat, device or user database during simulation.
+6. **pending** — Independent final acceptance, user-facing documentation,
    coordinated installation, and MIT publication of the reviewed snapshot.
 
 ## Current
@@ -51,6 +57,10 @@ share tree `35a4f110`.
 It never contacts a device. Further comparison remains. Real
 phone-camera integration is not yet implemented. Android/image-processing
 sources were researched below.
+
+An isolated `--phone` route demo passed 20/20 scoped tests and both CLI modes
+on `08c04a1`; integration and publication are pending. It uses a temporary
+database and does not exercise a live Codex session.
 
 ## Next
 

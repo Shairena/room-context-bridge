@@ -293,6 +293,15 @@ using the normal state database:
 & .\.venv\Scripts\python.exe -B -m room_context_bridge.synthetic_camera_demo
 ```
 
+Add `--phone` to use the simulated phone frame source in the same isolated demo:
+
+```powershell
+& .\.venv\Scripts\python.exe -B -m room_context_bridge.synthetic_camera_demo --phone
+```
+
+This prints synthetic hook contexts; it does not connect to a model or prove
+delivery to an open chat.
+
 The demo creates a temporary database and removes it when finished; all frames
 are generated images. It reports the synthetic contexts, not actual delivery to
 a model or chat.

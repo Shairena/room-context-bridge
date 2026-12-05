@@ -20,6 +20,17 @@ from room_context_bridge.synthetic_camera_demo import run_demo
 
 
 class SyntheticCameraTests(unittest.TestCase):
+    def test_isolated_phone_route_produces_map_and_frames(self):
+        result = run_demo(simulated_phone=True)
+        self.assertEqual((result["source"], result["camera_source"], result["observations"],
+                          result["changed_states"], result["camera_frames"]),
+                         ("synthetic", "simulated_phone", 6, 5, 4))
+        self.assertIn("[ROOM_GRID]", result["contexts"][0])
+        self.assertNotIn("[SYNTHETIC_CAMERA]", result["contexts"][0])
+        for context in result["contexts"][1:]:
+            self.assertIn("camera_source=simulated_phone phone_position=unknown", context)
+            self.assertIn("#=contrast edge", context)
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
