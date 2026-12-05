@@ -40,6 +40,11 @@ def render_context(
         f"heading={heading} quality={state.pose.quality} "
         f"source={state.pose.source} {time_key}={state.pose.observed_at.isoformat()}"
     )
+    if state.room_map.image_position_alignment == "separate_unknown":
+        state_text += ("\n[IMAGE_POSITION] separate reads; measurement times and alignment unknown; "
+                       "@ is from the separate position, not verified in the image")
+        state_text += ("\n[IMAGE_GRID] configured color palette; geometry and passability unverified; "
+                       "unknown or mixed pixels are ?")
     if (previous is not None and previous.map_fingerprint() == state.map_fingerprint()
             and previous.pose.source == state.pose.source
             and previous.pose.observed_at < state.pose.observed_at):
@@ -73,10 +78,11 @@ def render_context(
                     row = int(y.to_integral_value(rounding=ROUND_FLOOR))
                 if layout.outer_boundary == "inclusive" and x == width:
                     col = width - 1
-                if layout.outer_boundary == "inclusive" and y == height:
+                if layout.outer_boundary in {"inclusive", "image_top_inclusive"} and y == height:
                     row = height - 1
                 if (x < 0 or y < 0 or x > width or y > height
-                        or (layout.outer_boundary == "exclusive" and (x == width or y == height))):
+                        or (layout.outer_boundary == "exclusive" and (x == width or y == height))
+                        or (layout.outer_boundary == "image_top_inclusive" and (x == width or y == 0))):
                     col, row = -1, -1
             except (DecimalException, OverflowError, ValueError):
                 col, row = -1, -1
@@ -93,6 +99,8 @@ def render_context(
             boundary = "; y boundaries belong to the lower cell" if layout.y_boundary == "lower" else ""
             if layout.outer_boundary == "inclusive":
                 boundary += "; outer edges inclusive"
+            elif layout.outer_boundary == "image_top_inclusive":
+                boundary += "; image top/left included, bottom/right excluded"
             map_text += (
                 f"\n[ROOM_GRID] cell={layout.cell_size_m:.9g}m "
                 f"origin=({layout.origin_x_m:.9g},{layout.origin_y_m:.9g})m lower-left; "

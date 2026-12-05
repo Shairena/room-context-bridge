@@ -220,8 +220,8 @@ class ValetudoGridTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(f"col={column} row=0 underlying=.", render_context(state, include_map=True))
 
     async def test_refresh_requires_explicit_source_and_device_id_before_io(self):
-        for env, reason in [({}, "structured_valetudo_source_required"),
-                            ({"ROOM_CONTEXT_VACUUM_SOURCE": "home_assistant"}, "structured_valetudo_source_required"),
+        for env, reason in [({}, "configured_grid_source_required"),
+                            ({"ROOM_CONTEXT_VACUUM_SOURCE": "home_assistant"}, "home_assistant_device_id_required"),
                             ({"ROOM_CONTEXT_VACUUM_SOURCE": "valetudo"}, "valetudo_device_id_required"),
                             ({"ROOM_CONTEXT_VACUUM_SOURCE": "valetudo", "ROOM_CONTEXT_VALETUDO_ID": "bad id"},
                              "valetudo_device_id_required")]:

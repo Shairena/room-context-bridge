@@ -37,8 +37,8 @@ with an explicit marker; `get_room_map` can still return the stored grid.
 
 Older maps with no grid remain valid and are reported as having no supplied
 geometry. The grid is a representation of provided data, not a reconstruction
-from room names, a vacuum image, or camera frames. The Home Assistant reader
-does not populate this stored grid or drive the hook.
+from room names or camera frames. A Home Assistant map image can be converted
+only with explicitly supplied calibration and palette, as described below.
 
 ## Connect MCP to Codex manually
 
@@ -108,8 +108,8 @@ UTF-8 bytes; the actual model token count is not measured. The raw grid remains
 available through `get_room_map` if it does not fit the hook context limit.
 
 The Xiaomi/Home Assistant path provides a camera image and optional attributes,
-not the validated Valetudo pixel layers; it cannot yet be converted to this
-grid. Neither path has been tested with a real device.
+not the validated Valetudo pixel layers; it uses separate explicit image
+calibration and palette. Neither path has been tested with a real device.
 
 For a stock Xiaomi Mi Robot Vacuum V1 (`rockrobo.vacuum.v1`), set
 `ROOM_CONTEXT_VACUUM_SOURCE=xiaomi`, `ROOM_CONTEXT_XIAOMI_HOST`, and
@@ -159,6 +159,55 @@ is not a measurement timestamp; position units, frame, heading direction,
 connectivity and freshness are unknown. Missing fields are not inferred.
 The camera image may be cached, and neither tool updates the stored room state
 or hook. This path has only been checked against a synthetic Home Assistant.
+
+For `refresh_vacuum_state` to convert a Home Assistant image into the stored
+grid, additionally set `ROOM_CONTEXT_HA_ID` to a stable non-secret identifier
+for this device and coordinate frame, and set `ROOM_CONTEXT_HA_GRID_SETTINGS`
+to a JSON object with explicit calibration, palette and position transform.
+For example, the following values are **synthetic only**, not a Xiaomi preset:
+
+```json
+{
+  "calibration": {
+    "pixels_per_meter": 2, "cell_size_m": 0.5,
+    "origin_px_x": 0, "origin_px_y": 0,
+    "origin_x_m": 0, "origin_y_m": 0
+  },
+  "palette": {
+    "wall": [[0, 0, 0]], "floor": [[255, 255, 255]], "tolerance": 0
+  },
+  "width_cells": 4, "height_cells": 4,
+  "pose_to_m": [0.01, 0, 0, 0, -0.01, 2]
+}
+```
+
+The image pixel origin is the top-left corner of the requested grid rectangle;
+the metric origin is its bottom-left corner, with y increasing upward.
+On a horizontal pixel boundary the point belongs to the lower grid cell;
+the image's top and left edges are included, and bottom and right are excluded.
+`pixels_per_meter * cell_size_m` must be a whole number of pixels. The six
+`pose_to_m` coefficients map an explicitly calibrated source position `(x,y)`
+to `(a*x+b*y+c, d*x+e*y+f)` metres. These values, the palette and the image
+orientation must be provided for the actual installation; the bridge does not
+derive them from a photograph or assume Home Assistant's coordinate units.
+Without valid settings or a reported position, refresh fails without changing
+the stored state. Unknown colors, transparency, mixed cells and image areas
+outside the calibrated rectangle remain `?`; the grid is approximate and must
+not be used for navigation. User overrides currently create an in-memory copy;
+they are not persisted or reapplied across refreshes.
+To bound work, the converter caches recent color classifications and rejects
+images that would exceed two million palette-entry comparisons; the limit is a
+working setting, not a measured guarantee for all maps.
+
+State and image are obtained in separate reads and may not be simultaneous;
+their source measurement times and freshness remain unknown. The hook labels
+`@` as a separately read position, not a confirmed position in the image. A successful
+explicit refresh replaces the current local state and can append history, but
+does not start background polling or cause a phone-camera capture. Saved image
+bytes are not retained by the converter; its hash is an integrity reference,
+not a copy. A moving icon, changed colors, or JPEG artifacts can alter the grid
+and cause the full map to be emitted again; overlays are not silently erased.
+Real Xiaomi/Home Assistant compatibility is not established.
 
 For development, `node --test tests/test_miio_client.cjs tests/test_miio_simulator.cjs`
 uses a synthetic loopback miIO device. The simulator uses the same miIO packet

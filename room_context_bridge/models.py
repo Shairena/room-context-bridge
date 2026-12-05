@@ -87,8 +87,8 @@ class GridLayout:
             raise ValueError("cell_size_m must be positive")
         if self.y_boundary not in {"upper", "lower"}:
             raise ValueError("y_boundary must be upper or lower")
-        if self.outer_boundary not in {"exclusive", "inclusive"}:
-            raise ValueError("outer_boundary must be exclusive or inclusive")
+        if self.outer_boundary not in {"exclusive", "inclusive", "image_top_inclusive"}:
+            raise ValueError("invalid outer_boundary")
         keys = set()
         for item in self.legend:
             if len(item) != 2:
@@ -113,6 +113,7 @@ class RoomMap:
     edges: tuple[RoomEdge, ...]
     layout: GridLayout | None = None
     connectivity: str | None = None
+    image_position_alignment: str | None = None
 
     def __post_init__(self) -> None:
         _require_id(self.id, "map id")
@@ -121,6 +122,8 @@ class RoomMap:
             raise ValueError("layout must be a GridLayout")
         if self.connectivity not in {None, "unknown"}:
             raise ValueError("connectivity must be unknown or omitted")
+        if self.image_position_alignment not in {None, "separate_unknown"}:
+            raise ValueError("image position alignment must be separate_unknown or omitted")
         object.__setattr__(self, "nodes", tuple(self.nodes))
         object.__setattr__(self, "edges", tuple(self.edges))
         node_ids = [node.id for node in self.nodes]
@@ -201,6 +204,8 @@ class RoomState:
                 value["map"]["layout"]["outer_boundary"] = layout.outer_boundary
         if self.room_map.connectivity is not None:
             value["map"]["connectivity"] = self.room_map.connectivity
+        if self.room_map.image_position_alignment is not None:
+            value["map"]["image_position_alignment"] = self.room_map.image_position_alignment
         if self.pose.time_basis != "observed":
             value["pose"]["time_basis"] = self.pose.time_basis
         return value
@@ -219,6 +224,7 @@ class RoomState:
                 edges=tuple(RoomEdge(**edge) for edge in map_data["edges"]),
                 layout=layout,
                 connectivity=map_data.get("connectivity"),
+                image_position_alignment=map_data.get("image_position_alignment"),
             )
             pose = Pose(
                 x_m=pose_data["x_m"],

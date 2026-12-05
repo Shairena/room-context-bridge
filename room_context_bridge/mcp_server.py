@@ -10,6 +10,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Image
 
 from .home_assistant import read_home_assistant, read_home_assistant_image
+from .home_assistant_grid import CalibrationError, home_assistant_room_state, parse_settings
 from .storage import StaleObservationError, StateStore, default_database_path
 from .valetudo_grid import valetudo_room_state
 from .vacuum_sources import VacuumSourceError, read_valetudo, read_xiaomi
@@ -122,15 +123,30 @@ def get_vacuum_map_image() -> Image:
 
 @mcp.tool()
 def refresh_vacuum_state() -> str:
-    """Fetch the configured Valetudo map and append a converted local state."""
-    if os.environ.get("ROOM_CONTEXT_VACUUM_SOURCE") != "valetudo":
-        return json.dumps({"available": False, "reason": "structured_valetudo_source_required"})
-    device_id = os.environ.get("ROOM_CONTEXT_VALETUDO_ID", "")
+    """Fetch a configured map and append its explicitly calibrated local state."""
+    source = os.environ.get("ROOM_CONTEXT_VACUUM_SOURCE")
+    if source not in {"valetudo", "home_assistant"}:
+        return json.dumps({"available": False, "reason": "configured_grid_source_required"})
+    device_id = os.environ.get("ROOM_CONTEXT_VALETUDO_ID" if source == "valetudo" else "ROOM_CONTEXT_HA_ID", "")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,47}", device_id):
-        return json.dumps({"available": False, "reason": "valetudo_device_id_required"})
+        return json.dumps({"available": False, "reason": f"{source}_device_id_required"})
     try:
-        reading = read_valetudo(os.environ.get("ROOM_CONTEXT_VALETUDO_URL", ""), include_map=True)
-        state = valetudo_room_state(reading, source="valetudo." + device_id)
+        if source == "valetudo":
+            reading = read_valetudo(os.environ.get("ROOM_CONTEXT_VALETUDO_URL", ""), include_map=True)
+            state = valetudo_room_state(reading, source="valetudo." + device_id)
+        else:
+            try:
+                settings = parse_settings(os.environ.get("ROOM_CONTEXT_HA_GRID_SETTINGS", ""))
+            except CalibrationError:
+                return json.dumps({"available": False, "reason": "home_assistant_grid_configuration_required"})
+            url, entity, token = (os.environ.get("ROOM_CONTEXT_HA_URL", ""),
+                                  os.environ.get("ROOM_CONTEXT_HA_ENTITY", ""),
+                                  os.environ.get("ROOM_CONTEXT_HA_TOKEN", ""))
+            reading = read_home_assistant(url, entity, token)
+            if reading["position"] is None:
+                raise VacuumSourceError("home_assistant_position_unavailable")
+            image, _ = read_home_assistant_image(url, entity, token)
+            state = home_assistant_room_state(reading, image, settings, source="home-assistant." + device_id)
         changed = StateStore().record(state)
     except VacuumSourceError as exc:
         return json.dumps({"available": False, "reason": str(exc)})
@@ -138,7 +154,7 @@ def refresh_vacuum_state() -> str:
         return json.dumps({"available": False, "reason": "vacuum_receipt_older_than_current_state"})
     except (OSError, sqlite3.Error, ValueError):
         return json.dumps({"available": False, "reason": "vacuum_state_write_failed"})
-    return json.dumps({"available": True, "changed": changed, "source": "valetudo", "time_basis": "received"})
+    return json.dumps({"available": True, "changed": changed, "source": source, "time_basis": "received"})
 
 
 if __name__ == "__main__":

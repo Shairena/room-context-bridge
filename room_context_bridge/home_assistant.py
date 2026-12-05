@@ -35,8 +35,8 @@ def _request(base_url: str, entity: str, token: str, path: str) -> tuple[bytes, 
     request = urllib.request.Request(base_url.rstrip("/") + path + entity,
                                      headers={"Authorization": "Bearer " + token,
                                               "Accept-Encoding": "identity"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
         with opener.open(request, timeout=5) as response:
             data = response.read(MAX_MAP_BYTES + 1)
             content_type = response.headers.get_content_type()
@@ -98,6 +98,13 @@ def read_home_assistant(base_url: str, entity: str, token: str, *, include_map: 
 
 def read_home_assistant_image(base_url: str, entity: str, token: str) -> tuple[bytes, str]:
     data, content_type = _request(base_url, entity, token, "/api/camera_proxy/")
+    return data, validate_still_image(data, content_type)
+
+
+def validate_still_image(data: bytes, content_type: str, *, max_pixels: int = MAX_IMAGE_PIXELS) -> str:
+    if (not isinstance(data, bytes) or len(data) > MAX_MAP_BYTES or isinstance(max_pixels, bool)
+            or not isinstance(max_pixels, int) or not 1 <= max_pixels <= MAX_IMAGE_PIXELS):
+        raise VacuumSourceError("home_assistant_invalid_image")
     formats = {"image/png": "PNG", "image/jpeg": "JPEG"}
     expected = formats.get(content_type)
     if not expected:
@@ -126,11 +133,11 @@ def read_home_assistant_image(base_url: str, entity: str, token: str) -> tuple[b
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(data), formats=[expected]) as image:
-                if image.width * image.height > MAX_IMAGE_PIXELS or getattr(image, "n_frames", 1) != 1:
+                if image.width * image.height > max_pixels or getattr(image, "n_frames", 1) != 1:
                     raise ValueError
                 image.verify()
             with Image.open(io.BytesIO(data), formats=[expected]) as image:
                 image.load()
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombWarning, Image.DecompressionBombError):
         raise VacuumSourceError("home_assistant_invalid_image") from None
-    return data, expected.lower()
+    return expected.lower()

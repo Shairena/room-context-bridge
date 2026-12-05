@@ -25,6 +25,7 @@ class TextMapTests(unittest.TestCase):
         self.assertNotIn("outer_boundary", layout)
         legacy = RoomState(RoomMap("old", "synthetic", SYNTHETIC_MAP.nodes, SYNTHETIC_MAP.edges), state.pose, "hall")
         self.assertNotIn("layout", legacy.to_dict()["map"])
+        self.assertNotIn("image_position_alignment", legacy.to_dict()["map"])
         self.assertEqual(RoomState.from_dict(legacy.to_dict()), legacy)
         self.assertIn("unavailable: no geometry supplied", render_context(legacy, include_map=True))
 
