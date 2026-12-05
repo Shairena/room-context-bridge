@@ -86,11 +86,15 @@ valid-image boundary test at `d148ee2`; installed `10dfd9c` and public
 `eb62d67` share tree `00ec54aa`.
 Map images retain their 5-MiB limit. Validation
 still fully decodes the image, and actual phone compatibility remains unverified.
+One independently measured 13-megapixel synthetic JPEG had a child process
+peak working set of 81,723,392 bytes; see `camera-representation-evaluation.md`
+for baseline and limits. It is not a worst-case memory bound.
 
 ## Next
 
-Measure peak memory on synthetic fixtures before treating the phone-image bounds
-as a practical budget. Compare capture-side resizing against a bounded decoder,
+Assess higher-entropy inputs and capture-side resizing before treating the
+phone-image bounds as a practical budget; the one uniform-frame peak is not
+general. Compare capture-side resizing against a bounded decoder,
 then investigate the opt-in delivery
 mechanism and permission-based phone integration. Do not claim that a real
 model has received live data.
