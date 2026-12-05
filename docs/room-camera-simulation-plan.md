@@ -70,6 +70,8 @@ and public `38592d8` share tree `3ad95685`. Its demo supplies synthetic inputs a
 Neither connects to Codex or a model. If the recipient
 accepts but its acknowledgement fails,
 the same context may be delivered again; exactly-once delivery is not claimed.
+`docs/codex-delivery-research.md` records a source-only candidate route and its
+unverified boundaries; it does not select or enable a live recipient.
 
 ## Next
 
