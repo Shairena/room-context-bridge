@@ -179,8 +179,9 @@ modes. The revised two-proxy smoke also uses that actual refresh path: locally
 it delivered the grid, old/new coordinates and exact retained synthetic JPEG
 to a loopback fake provider. It was source-reviewed, not independently run;
 environment proxies do not provide OS-level egress isolation. Cleanup child
-`e4fb94e` passed the focused recheck and a synthetic failure probe. None of
-these results demonstrate real model delivery or physical-device compatibility.
+`e4fb94e` passed the focused recheck and a synthetic failure probe. Installed
+`8d53343` and public `61e6d6e5` share tree `3f61a50`. None of these results
+demonstrate real model delivery or physical-device compatibility.
 
 ## Research Notes
 
