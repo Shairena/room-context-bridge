@@ -62,15 +62,18 @@ An isolated `--phone` route demo passed 20/20 scoped tests and both CLI modes
 on `08c04a1`; installed `2611c68` and public `d58e481` share tree `616183fd`.
 It uses a temporary database and does not exercise a live Codex session.
 An in-process fake-recipient delivery experiment passed 3/3 independent tests
-and a CLI check at `5bce108`; integration and publication are pending. The demo
-calls the fake recipient after each synthetic observation, not through an
-independent watcher. It does not connect to Codex or a model. If the recipient
+and a CLI check at `5bce108`; installed `64831bf` and public `58d1719` share
+tree `8e0f4f0e`. The first demo calls the fake recipient after each synthetic
+observation, not through an independent watcher. An async-queue consumer passed
+6/6 independent scoped tests and both CLI modes at `6c42098`; integration and
+publication are pending. Its demo supplies synthetic inputs and a fake recipient.
+Neither connects to Codex or a model. If the recipient
 accepts but its acknowledgement fails,
 the same context may be delivered again; exactly-once delivery is not claimed.
 
 ## Next
 
-Integrate the verified fake-recipient experiment, then investigate an opt-in
+Integrate the verified async-queue experiment, then investigate an opt-in
 delivery mechanism for a selected client. Do not claim that a real model has
 received live data. Return to representation evaluation and the permission-based
 phone integration design.

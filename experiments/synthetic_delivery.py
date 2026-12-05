@@ -1,5 +1,7 @@
 """Exercise automatic delivery to an in-process fake recipient only."""
 
+import argparse
+import asyncio
 import json
 import tempfile
 from pathlib import Path
@@ -31,5 +33,39 @@ def run_demo() -> dict:
         return {"recipient": "in_process_fake", "contexts": received}
 
 
+async def consume_observations(queue: asyncio.Queue, store: StateStore, recipient) -> None:
+    """Consume only explicitly supplied simulated states until the sentinel."""
+    initial = True
+    while True:
+        state = await queue.get()
+        try:
+            if state is None:
+                return
+            store.record(state, queue_synthetic_camera=True, simulated_phone=True)
+            process_synthetic_camera_events(store)
+            deliver_pending(store, recipient, event_name="SessionStart" if initial else "UserPromptSubmit",
+                            session_id="synthetic-worker")
+            initial = False
+        finally:
+            queue.task_done()
+
+
+async def run_worker_demo() -> dict:
+    with tempfile.TemporaryDirectory(prefix="room-worker-demo-") as directory:
+        store = StateStore(Path(directory) / "state.sqlite3")
+        queue = asyncio.Queue()
+        received = []
+        worker = asyncio.create_task(consume_observations(queue, store, received.append))
+        for state in synthetic_states(6):
+            await queue.put(state)
+        await queue.put(None)
+        await worker
+        return {"recipient": "in_process_fake", "mode": "async_worker", "contexts": received}
+
+
 if __name__ == "__main__":
-    print(json.dumps(run_demo(), ensure_ascii=True, separators=(",", ":")))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--worker", action="store_true", help="exercise the in-process async consumer")
+    args = parser.parse_args()
+    result = asyncio.run(run_worker_demo()) if args.worker else run_demo()
+    print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
