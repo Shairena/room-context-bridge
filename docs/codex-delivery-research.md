@@ -32,10 +32,21 @@ user database, or configuration is accessed by this research.
 - In that protocol source, `additionalContext` has an `untrusted` kind. This is
   a candidate way to label external text, not proof that arbitrary sensor data
   is harmless or that every client supports this experimental field.
+- The [0.174.0-alpha.17 protocol](https://github.com/openai/codex/blob/rust-v0.174.0-alpha.17/codex-rs/app-server-protocol/src/protocol/common.rs)
+  also defines `thread/inject_items`, which appends raw response items without
+  starting a user turn. The corresponding [upstream test](https://github.com/openai/codex/blob/rust-v0.174.0-alpha.17/codex-rs/app-server/tests/suite/v2/thread_inject_items.rs)
+  exercises persisted text and its presence in a later mock-provider request.
+  It does not by itself establish our image path, a connection to the Desktop's
+  existing server, or immediate delivery while the model is idle. Injection
+  can persist content in chat history, so a real photo must not be sent without
+  an explicit retention/privacy decision. Failure to receive a reply does not
+  prove that the injection was not recorded.
 
 These links were accessed on 2026-12-05. A desktop binary was previously
 identified as version `0.171.0-alpha.13.2`, but its byte-for-byte correspondence
-to the source tag and its current runtime state have not been established.
+to the source tag and its current runtime state have not been established. The
+Desktop executable on disk reported `0.174.0-alpha.17` on 2026-12-05; that
+does not attest the version or connection of an already running session.
 
 ## Implications To Verify
 
@@ -56,5 +67,24 @@ to the source tag and its current runtime state have not been established.
    retention, recipient/provider privacy and rate/cost controls need explicit
    design and user agreement before real use.
 
-No app-server client, autonomous chat sender, actual image delivery, Android
-transport, or phone camera has been implemented or verified by this document.
+No autonomous chat sender, actual image delivery, Android transport, or phone
+camera has been implemented or verified by this research.
+
+## Isolated Smoke
+
+The opt-in `tests/test_codex_app_server_smoke.py` was run locally on
+2026-12-05 against the Desktop executable reporting `0.174.0-alpha.17`.
+It created a temporary Codex home and an ephemeral synthetic thread, then sent
+the synthetic map and a position update with its prepared JPEG through the
+candidate JSON-RPC client. Both `thread/inject_items` calls returned an empty
+success result before any turn. A subsequent synthetic turn reached a local
+fake Responses provider; its input contained the map, movement and the same JPEG
+bytes. The provider returned a canned response and did not invoke a model.
+User credentials, real chats and devices were not supplied. Proxy settings and
+an isolated home are not an OS-level egress or filesystem sandbox.
+
+This verifies protocol acceptance and the next request's contents for that
+separate app-server and fake provider, not receipt by a real model or connection
+to an already open Desktop chat. It does not inspect the server's internal
+history. The integration candidate does not implement automatic scheduling or
+an endpoint for the existing chat.

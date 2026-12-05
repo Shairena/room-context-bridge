@@ -122,6 +122,28 @@ inputs and capture-side resizing still need
 assessment; the one uniform-frame peak is not general. Do not claim that a
 real model has received live data.
 
+An integration candidate from the collaborating chat builds a
+`thread/inject_items` request from the existing hook output and matching
+synthetic JPEG. Its caller supplies the initialized RPC connection and a
+store-bound frame lookup (or uses the same-process cache); neither connection
+nor automatic scheduling is implemented by the candidate. Installed `13a0e27`
+passed 8/8 independent targeted tests; live delivery remains pending. A rejected or
+uncertain request is not marked delivered; an accepted request whose local
+marker fails must not be blindly repeated. The candidate does not check that
+`thread_id` and `session_id` identify the intended user-selected chat; a live
+caller must establish that binding. A caller-supplied frame lookup is trusted;
+its labels alone do not prove physical origin. Cancellation propagates and its
+delivery outcome must be treated as uncertain.
+The collaborating chat also supplied a bounded JSON-RPC stream client. Its
+locally adapted version passed a loopback synthetic route test with the real
+queue, map, movement and prepared JPEG. An additional opt-in local smoke
+against a separate Desktop `0.174.0-alpha.17` app-server accepted both the
+synthetic map and movement/JPEG injections into an ephemeral thread. A later
+synthetic turn sent those exact data to a loopback fake provider, not a model.
+This is not a test of the already open chat or model interpretation; see
+`codex-delivery-research.md` for isolation limits. The app-server smoke was run
+locally and reviewed independently as source, but was not independently rerun.
+
 ## Research Notes
 
 - Android camera access requires runtime permission and can have foreground
