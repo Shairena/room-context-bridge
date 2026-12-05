@@ -297,6 +297,17 @@ class HomeAssistantGridIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.server.state["attributes"]["vacuum_position"]["x"] = 100
                 result = await client.call_tool("refresh_vacuum_state", {})
                 self.assertEqual(json.loads(result.content[0].text)["synthetic_camera"]["ready"], 1)
+                result = await client.call_tool("get_simulated_phone_frame", {"event_id": 2})
+                self.assertEqual([block.type for block in result.content], ["text", "image"])
+                note = json.loads(result.content[0].text)
+                self.assertEqual((note["event_id"], note["kind"], note["physical_camera"]),
+                                 (2, "synthetic_prepared_frame", False))
+                self.assertEqual(result.content[1].mime_type, "image/jpeg")
+                from room_context_bridge.phone_image import prepare_phone_image
+                from room_context_bridge.synthetic_camera import render_simulated_phone_frame
+                import base64
+                expected = prepare_phone_image(render_simulated_phone_frame(2), "image/png")[1]
+                self.assertEqual(base64.b64decode(result.content[1].data), expected)
                 result = await client.call_tool("get_synthetic_camera_reconstruction", {"event_id": 2, "prepared_jpeg": True})
                 self.assertEqual([block.type for block in result.content], ["text", "image"])
                 self.assertEqual(result.content[1].mime_type, "image/jpeg")
@@ -308,6 +319,20 @@ class HomeAssistantGridIntegrationTests(unittest.IsolatedAsyncioTestCase):
                                         text=True, capture_output=True, check=True, timeout=10, cwd=root, env=env)
                 context = json.loads(output.stdout)["hookSpecificOutput"]["additionalContext"]
                 self.assertIn("camera_source=simulated_phone phone_position=unknown", context)
+                for position in (101, 102, 103, 104):
+                    self.server.state["attributes"]["vacuum_position"]["x"] = position
+                    refreshed = await client.call_tool("refresh_vacuum_state", {})
+                    self.assertEqual(json.loads(refreshed.content[0].text)["synthetic_camera"]["ready"], 1)
+                evicted = await client.call_tool("get_simulated_phone_frame", {"event_id": 2})
+                self.assertEqual(json.loads(evicted.content[0].text)["reason"], "synthetic_frame_not_retained")
+                self.assertEqual(len(evicted.content), 1)
+                latest = await client.call_tool("get_simulated_phone_frame", {"event_id": 6})
+                self.assertFalse(latest.is_error)
+                self.assertEqual(json.loads(latest.content[0].text)["event_id"], 6)
+            async with Client(params) as restarted_client:
+                result = await restarted_client.call_tool("get_simulated_phone_frame", {"event_id": 6})
+                self.assertEqual(json.loads(result.content[0].text)["reason"], "synthetic_frame_not_retained")
+                self.assertEqual(len(result.content), 1)
 
     async def test_unknown_camera_source_does_not_read(self):
         env = {"ROOM_CONTEXT_VACUUM_SOURCE": "home_assistant", "ROOM_CONTEXT_CAMERA_SOURCE": "redmi"}

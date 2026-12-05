@@ -24,6 +24,11 @@ user database, or configuration is accessed by this research.
   not assume that a request always creates an independent new turn. It rejects
   a request combining `toolOutput` with nonempty `input`; the two cannot be
   combined in one `turn/start` request on this source version.
+- A [third-party provider report](https://github.com/openai/codex/issues/42067)
+  describes rejection of standalone tool output without a `call_id` in a
+  different Codex version and provider. This is a reported compatibility risk,
+  not evidence that the user's current client or provider has that failure.
+  Test the selected client and provider in isolation before using this route.
 - In that protocol source, `additionalContext` has an `untrusted` kind. This is
   a candidate way to label external text, not proof that arbitrary sensor data
   is harmless or that every client supports this experimental field.

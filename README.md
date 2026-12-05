@@ -253,8 +253,16 @@ prepared JPEG to an in-process consumer. Handoff failures are returned with
 event IDs; a successful callback does not prove a model received the image.
 The callback runs after the edges are stored; failed image handoff does not
 erase them or retain the JPEG for retry. The caller owns any in-memory buffer.
-This callback is not enabled by the MCP refresh tool and does not implement a
-physical phone or automatic delivery to a chat.
+For `simulated_phone`, MCP refresh retains up to four prepared synthetic JPEGs
+in its own process memory, each limited to 1 MiB. The explicit
+`get_simulated_phone_frame(event_id)` tool returns the exact retained JPEG and
+provenance, or an availability reason if unavailable; it never substitutes a reconstruction.
+Restarting the MCP process or generating more frames can make an image
+unavailable. The buffer is not stored in SQLite and does not implement a
+physical phone or automatic delivery to a chat. A concurrent retrieval may
+arrive after the event is marked ready but before the buffer is populated;
+retry after refresh completes. Event and current-state reads are separate, so
+the frame-key comparison is only a best-effort snapshot.
 The simulated phone position and physical relation to the robot remain unknown;
 the generated content is not a prediction of a real room. Event status records
 use a `_phone` suffix internally without changing the SQLite schema. Failures

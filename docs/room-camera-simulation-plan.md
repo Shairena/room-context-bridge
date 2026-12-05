@@ -106,14 +106,19 @@ The simulated phone source was connected to image preparation with an optional
 typed JPEG reconstruction at `c27cfc8`; its frozen full Python suite passed
 120/120. Installed `2b7bd89` and public `3b6170f` share tree `c201b0cc`.
 The default reconstruction remains PNG, and real camera input remains absent.
-An opt-in multimodal fake-recipient experiment is under development; it does
-not connect to a real chat, device or model.
+MCP refresh retains a bounded set of exact prepared synthetic phone JPEGs
+in process memory for explicit event-ID retrieval; unlike the reconstruction
+tool, it does not draw a replacement when a frame is unavailable. Candidate
+`0bcac45` passed 129/129 independent Python tests; installed in `9777535`.
+A concurrent lookup can briefly report unavailable after the event is ready
+and before the image reaches the buffer. This does not connect to a real chat,
+device or model.
 
 ## Next
 
-Finish and independently verify the multimodal fake-recipient experiment.
-Then investigate the opt-in delivery mechanism and permission-based phone
-integration. Higher-entropy inputs and capture-side resizing still need
+Connect an opt-in delivery mechanism and a permission-based phone source;
+the existing fake-recipient experiment is not live delivery. Higher-entropy
+inputs and capture-side resizing still need
 assessment; the one uniform-frame peak is not general. Do not claim that a
 real model has received live data.
 
@@ -124,6 +129,20 @@ real model has received live data.
   https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
   and https://developer.android.com/codelabs/camerax-getting-started
   (accessed 2026-12-05).
+- The collaborating chat proposed a request/response phone adapter with an
+  event ID echoed in the response, authenticated requests, bounded input and
+  output, a total deadline, and an explicit stop. Its example code was not
+  accepted as production code: pairing, encryption, server authentication,
+  cancellation and cross-device transport remain unresolved. Phone loopback
+  is not computer loopback. A token alone does not encrypt image data. No
+  Android application or emulator connection was tested.
+- For apps targeting Android 14 or later, the documented camera foreground
+  service requires the relevant service type and permissions; while-in-use
+  permission restrictions generally require starting it while the activity is
+  visible, subject to documented exceptions. See
+  https://developer.android.com/develop/background-work/services/fgs/service-types#camera
+  and https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
+  (accessed 2026-12-05). This does not establish behavior on this Redmi 9.
 - A [regional Redmi 9 specification](https://www.mi.com/es/redmi-9/specs/)
   lists a 13-megapixel main camera (accessed 2026-12-05). This does not identify
   the user's exact device or capture mode. A native frame may exceed the current

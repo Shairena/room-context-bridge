@@ -4,6 +4,8 @@ import json
 import os
 import re
 import sqlite3
+import threading
+from collections import OrderedDict
 from datetime import datetime
 
 from mcp.server import MCPServer
@@ -25,6 +27,12 @@ mcp = MCPServer(
         "refresh_vacuum_state writes the local room-state history."
     ),
 )
+
+# Only synthetic JPEGs are retained, in this MCP process, not in SQLite.
+_simulated_frames: OrderedDict[tuple[str, int, str], bytes] = OrderedDict()
+_frames_lock = threading.Lock()
+_MAX_SIMULATED_FRAMES = 4
+_MAX_SIMULATED_FRAME_BYTES = 1024 * 1024
 
 
 def _store() -> StateStore | None:
@@ -118,6 +126,28 @@ def get_synthetic_camera_reconstruction(event_id: int, *, prepared_jpeg: bool = 
     return [TextContent(type="text", text=note), Image(data=data, format=image_format).to_image_content()]
 
 
+@mcp.tool(structured_output=False)
+def get_simulated_phone_frame(event_id: int) -> list[TextContent | ImageContent]:
+    """Return a retained synthetic JPEG, never a reconstructed or physical image."""
+    if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id < 1:
+        return [TextContent(type="text", text='{"available":false,"reason":"synthetic_event_unavailable"}')]
+    store = _store()
+    event = store.synthetic_camera_event(event_id) if store else None
+    if not event or event["status"] != "ready" or event["camera_source"] != "simulated_phone":
+        return [TextContent(type="text", text='{"available":false,"reason":"synthetic_event_unavailable"}')]
+    key = (str(store.path.resolve()), event_id, event["captured_at"])
+    with _frames_lock:
+        data = _simulated_frames.get(key)
+    if data is None:
+        return [TextContent(type="text", text='{"available":false,"reason":"synthetic_frame_not_retained"}')]
+    note = json.dumps({"available": True, "event_id": event_id, "kind": "synthetic_prepared_frame",
+                       "physical_camera": False, "phone_position": "unknown",
+                       "physical_frame_match": "unknown", "captured_at": event["captured_at"],
+                       "capture_clock": event["capture_clock"], "clock_relation": event["clock_relation"],
+                       "frame_key_vs_current": event["frame_key_vs_current"]}, separators=(",", ":"))
+    return [TextContent(type="text", text=note), Image(data=data, format="jpeg").to_image_content()]
+
+
 @mcp.tool()
 def get_vacuum_observation(include_map: bool = False) -> str:
     """Read the user-configured vacuum; missing fields remain unknown."""
@@ -202,7 +232,19 @@ def refresh_vacuum_state() -> str:
     if camera_source in {"synthetic", "simulated_phone"}:
         try:
             from .synthetic_camera import process_synthetic_camera_events
-            result["synthetic_camera"] = process_synthetic_camera_events(store)
+            def retain_frame(event_id: int, data: bytes) -> None:
+                event = store.synthetic_camera_event(event_id)
+                if event is None or len(data) > _MAX_SIMULATED_FRAME_BYTES:
+                    raise ValueError("synthetic_frame_not_retained")
+                key = (str(store.path.resolve()), event_id, event["captured_at"])
+                with _frames_lock:
+                    _simulated_frames[key] = data
+                    _simulated_frames.move_to_end(key)
+                    while len(_simulated_frames) > _MAX_SIMULATED_FRAMES:
+                        _simulated_frames.popitem(last=False)
+
+            result["synthetic_camera"] = process_synthetic_camera_events(
+                store, on_phone_image=retain_frame if camera_source == "simulated_phone" else None)
         except (OSError, sqlite3.Error, ValueError):
             result["synthetic_camera"] = {"status": "worker_failed"}
     return json.dumps(result)
