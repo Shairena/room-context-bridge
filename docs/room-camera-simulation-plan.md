@@ -73,16 +73,19 @@ the same context may be delivered again; exactly-once delivery is not claimed.
 `docs/codex-delivery-research.md` records a source-only candidate route and its
 unverified boundaries; it does not select or enable a live recipient.
 An in-memory JPEG/PNG preparation helper passed 34/34 independent scoped
-tests at `92f2609`; integration and publication are pending. No physical camera
+tests at `92f2609`; installed `fce476c` and public `2d384bd` share tree
+`ef1f27ec`. No physical camera
 input or user data is used in its synthetic tests. It computes edges
 after resizing, and removes ICC profiles without color-managed conversion;
 neither output is claimed equivalent to the original image.
 
 ## Next
 
-Finish and independently verify in-memory image preparation on synthetic
-fixtures. Then investigate the opt-in delivery mechanism and permission-based
-phone integration. Do not claim that a real model has received live data.
+Address the helper's 4-megapixel and 5-MiB input limits before assuming it can
+accept a native phone photo. Compare capture-side resizing against a bounded
+decoder using synthetic fixtures, then investigate the opt-in delivery
+mechanism and permission-based phone integration. Do not claim that a real
+model has received live data.
 
 ## Research Notes
 
