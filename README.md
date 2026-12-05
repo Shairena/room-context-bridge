@@ -245,6 +245,14 @@ source, including the Home Assistant map camera endpoint. Simulator tests must
 use a synthetic loopback map source and a separate temporary database.
 The queue retains which synthetic renderer belongs to each
 event, so existing `synthetic` events keep their previous reconstruction path.
+The default simulated-phone exchange matches each in-memory reply against both
+the triggering event ID and a fresh request nonce before image preparation.
+This detects mismatched replies in the simulator, not an authenticated sender,
+physical capture, capture time, or camera alignment. It is not a network or
+Android implementation. The legacy `capture_phone` bytes callback remains
+supported for tests and does not verify response correlation. The exchange is
+synchronous and has no enforced timeout; a real phone transport still needs
+explicit pairing, encryption, authentication, deadlines and user permission.
 The simulated phone frame goes through the same in-memory JPEG/PNG preparation
 helper described below before its edges are stored; neither input frame nor
 prepared JPEG is retained in the event database.

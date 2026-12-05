@@ -8,6 +8,7 @@ from io import BytesIO
 
 from .home_assistant import validate_still_image
 from .models import RoomState
+from .phone_capture import CaptureReply, new_capture_request, validate_capture_reply
 from .storage import StateStore
 
 MAX_EVENTS_PER_REFRESH = 16
@@ -54,6 +55,11 @@ def render_simulated_phone_frame(event_id: int) -> bytes:
     return output.getvalue()
 
 
+def simulated_phone_exchange(request) -> CaptureReply:
+    """Produce a synthetic response, never a physical camera capture."""
+    return CaptureReply(request.event_id, request.nonce, "image/png", render_simulated_phone_frame(request.event_id))
+
+
 def edge_text(image_bytes: bytes) -> str:
     """Return contrast edges only; this does not recognize objects or anonymize."""
     from PIL import Image
@@ -75,9 +81,10 @@ def _edge_text_from_image(image) -> str:
 
 
 def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthetic_frame,
-                                    capture_phone=render_simulated_phone_frame,
-                                    on_phone_image=None) -> dict:
+                                    capture_phone=None, on_phone_image=None, phone_exchange=None) -> dict:
     """Process a bounded batch; failures remain visible in the event record."""
+    if capture_phone is not None and phone_exchange is not None:
+        raise ValueError("choose_one_simulated_phone_source")
     ready = failed = 0
     image_handoff_failed = []
     for _ in range(MAX_EVENTS_PER_REFRESH):
@@ -90,16 +97,22 @@ def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthe
             if event_data is None:
                 raise ValueError("synthetic event missing")
             is_phone = event_data["camera_source"] == "simulated_phone"
-            frame = capture_phone(event_id) if is_phone else capture(state)
+            if is_phone and capture_phone is None:
+                request = new_capture_request(event_id)
+                exchange = simulated_phone_exchange if phone_exchange is None else phone_exchange
+                frame, content_type = validate_capture_reply(request, exchange(request))
+            else:
+                frame = capture_phone(event_id) if is_phone else capture(state)
             captured_at = datetime.now(timezone.utc)
             if is_phone:
                 from .phone_image import prepare_phone_image
-                if frame.startswith(b"\x89PNG\r\n\x1a\n"):
-                    content_type = "image/png"
-                elif frame.startswith(b"\xff\xd8"):
-                    content_type = "image/jpeg"
-                else:
-                    raise ValueError("unsupported simulated frame")
+                if capture_phone is not None:
+                    if frame.startswith(b"\x89PNG\r\n\x1a\n"):
+                        content_type = "image/png"
+                    elif frame.startswith(b"\xff\xd8"):
+                        content_type = "image/jpeg"
+                    else:
+                        raise ValueError("unsupported simulated frame")
                 edges, jpeg = prepare_phone_image(frame, content_type)
             else:
                 edges = edge_text(frame)

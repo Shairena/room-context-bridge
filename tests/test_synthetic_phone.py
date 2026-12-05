@@ -15,6 +15,7 @@ from PIL import Image
 
 from room_context_bridge import mcp_server
 from room_context_bridge.hook import prepare_hook_output
+from room_context_bridge.phone_capture import CaptureReply, CaptureRequest, validate_capture_reply
 from room_context_bridge.phone_image import prepare_phone_image
 from room_context_bridge.storage import StateStore
 from room_context_bridge.synthetic import synthetic_states
@@ -78,6 +79,43 @@ class SimulatedPhoneTests(unittest.TestCase):
                 self.assertEqual((event["status"], event["camera_source"]), ("failed", "simulated_phone"))
                 self.assertIsNone(event["edges"])
                 self.assertNotIn("private", json.dumps(event))
+
+    def test_correlated_simulated_reply_rejects_wrong_event_and_nonce(self):
+        request = CaptureRequest(2, b"a" * 16)
+        image = render_simulated_phone_frame(2)
+        good = CaptureReply(2, b"a" * 16, "image/png", image)
+        self.assertEqual(validate_capture_reply(request, good), (image, "image/png"))
+        replies = [CaptureReply(3, b"a" * 16, "image/png", image),
+                   CaptureReply(2, b"b" * 16, "image/png", image),
+                   CaptureReply(True, b"a" * 16, "image/png", image),
+                   CaptureReply(2, b"a" * 16, "image/gif", image),
+                   CaptureReply(2, b"a" * 16, "image/png", b"")]
+        for reply in replies:
+            with self.subTest(reply=reply), self.assertRaisesRegex(ValueError, "invalid_capture_reply"):
+                validate_capture_reply(request, reply)
+        with patch("room_context_bridge.phone_capture.MAX_IMAGE_BYTES", 1), self.assertRaises(ValueError):
+            validate_capture_reply(request, good)
+
+    def test_stale_simulated_reply_does_not_attach_to_next_movement(self):
+        self.store.record(self.states[0], queue_synthetic_camera=True, simulated_phone=True)
+        self.store.record(self.states[1], queue_synthetic_camera=True, simulated_phone=True)
+        replies, images = [], {}
+
+        def capture(request):
+            reply = CaptureReply(request.event_id, request.nonce, "image/png",
+                                 render_simulated_phone_frame(request.event_id))
+            replies.append(reply)
+            return reply
+
+        result = process_synthetic_camera_events(self.store, phone_exchange=capture, on_phone_image=images.__setitem__)
+        self.assertEqual(result["ready"], 1)
+        self.assertIn(2, images)
+        self.store.record(self.states[2], queue_synthetic_camera=True, simulated_phone=True)
+        result = process_synthetic_camera_events(self.store, phone_exchange=lambda _: replies[0],
+                                                 on_phone_image=images.__setitem__)
+        self.assertEqual((result["ready"], result["failed"]), (0, 1))
+        self.assertEqual(self.store.synthetic_camera_event(3)["status"], "failed")
+        self.assertNotIn(3, images)
 
     def test_prepared_image_handoff_failure_is_reported_without_erasing_edges(self):
         self.store.record(self.states[0], queue_synthetic_camera=True, simulated_phone=True)

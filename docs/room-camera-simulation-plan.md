@@ -26,14 +26,14 @@ States: pending, in progress, completed, negative result, blocked.
    contours/text with resized images on synthetic fixtures, recording size,
    errors and information lost. Do not assert that edges identify objects or
    imply a fixed token cost. Preserve an explicitly chosen image fallback.
-4. **pending** — Phone integration design. Assess a permission-based Android
+4. **in progress** — Phone integration design. Owner: Luna; active goal:
+   simulator-backed room/camera context; worktree:
+   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
+   Assess a permission-based Android
    camera source for the intended Redmi 9, with explicit start/stop, privacy,
    local transport, and version-specific background restrictions. Device model,
    installed Android version, permissions, and live compatibility remain unverified.
-5. **in progress** — Automatic delivery to a selected chat. Owner: Luna;
-   active goal: simulator-backed room/camera context; worktree:
-   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
-   The current hook emits
+5. **pending** — Automatic delivery to a selected chat. The current hook emits
    context only on a later hook event and does not start a turn. Design an
    explicit opt-in destination and validate automatic map, movement and frame
    delivery first against a synthetic recipient, including stop and failure
@@ -44,7 +44,12 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Stage 5. Explicit command-line launcher candidate `3babc30` passed 3/3
+Stage 4. Transport-independent simulated-phone reply correlation candidate
+`1452b6e` passed 87/87 independent synthetic tests. It checks matching event ID
+and nonce before image preparation; the legacy bytes callback intentionally
+does not check correlation. It must not be confused with authentication, a real
+camera, verified capture time or a network protocol. Explicit command-line
+launcher candidate `3babc30` passed 3/3
 independent tests; `893dd2f` was source-reviewed. The local synthetic
 app-server smoke passed through its `_run` function, not CLI argument parsing.
 The launcher is not enabled or connected to a live chat. Preflight candidate
@@ -134,7 +139,8 @@ device or model.
 
 ## Next
 
-Continue the opt-in delivery mechanism and permission-based phone source;
+After the correlation candidate is checked, continue the permission-based
+phone source and opt-in delivery mechanism;
 the existing fake-recipient experiment is not live delivery. Higher-entropy
 inputs and capture-side resizing still need
 assessment; the one uniform-frame peak is not general. Do not claim that a
