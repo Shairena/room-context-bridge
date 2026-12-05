@@ -201,6 +201,27 @@ environment proxies do not provide OS-level egress isolation. Cleanup child
 `8d53343` and public `61e6d6e5` share tree `3f61a50`. None of these results
 demonstrate real model delivery or physical-device compatibility.
 
+A local opt-in app-server smoke now launches the actual CLI as a separate
+process twice on Windows, with separate temporary databases and ephemeral threads. Its
+loopback Valetudo fixture supplies two positions then intentionally returns an
+error, so both CLI runs exit `unavailable`. A later synthetic turn to a fake
+provider sees the map, old/new positions and phone-edge event in both modes;
+only the explicit image mode includes a JPEG matching the deterministic
+simulator output for event 2. That equality does not independently prove
+retention of a particular captured frame. The test uses a real separate Codex
+app-server binary but no real model or chat; proxy settings are not an OS-level
+egress barrier. The CLI runs inside a test-owned Windows Job Object: the wrapper
+joins it before spawning, and disarms kill-on-close only after the job reports
+the wrapper as its sole active process. Local synthetic process tests cover
+wrapper termination and a surviving descendant; OS errors and unexpected job
+policies still prevent an unconditional cleanup guarantee. A first wrapper
+attempt checked active-process count immediately and failed because Windows had
+not yet released an exited process; the revised version waits at most two
+seconds before failing closed. Candidate `9f99fb1` passed 2/2 independent
+synthetic Windows process tests, including nested-job assignment on this host;
+its app-server smoke passed locally but was not independently run. The job
+tests do not establish behavior under every outer job policy or OS failure.
+
 ## Research Notes
 
 - Android camera access requires runtime permission and can have foreground

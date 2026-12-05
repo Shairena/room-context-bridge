@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -19,9 +20,10 @@ from mcp_types import ImageContent, TextContent
 from room_context_bridge.app_server_inject import inject_room_update
 from room_context_bridge.injection_loop import run_injection_loop
 from room_context_bridge.jsonrpc_client import JsonRpcClient
+from room_context_bridge.phone_image import prepare_phone_image
 from room_context_bridge.storage import StateStore
 from room_context_bridge.synthetic import synthetic_states
-from room_context_bridge.synthetic_camera import process_synthetic_camera_events
+from room_context_bridge.synthetic_camera import process_synthetic_camera_events, render_simulated_phone_frame
 
 
 class FakeProvider(BaseHTTPRequestHandler):
@@ -64,6 +66,7 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
             self.skipTest("set ROOM_CONTEXT_TEST_CODEX_EXE to run the isolated app-server smoke")
         if importlib.util.find_spec("websockets") is None:
             self.skipTest("install the codex-attach extra to test the socket transport")
+        import websockets
         from room_context_bridge.cli import _run as run_cli
         from room_context_bridge.ws_rpc_client import WebSocketJsonRpcClient
         from room_context_bridge import mcp_server
@@ -79,6 +82,12 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
         class MapHandler(BaseHTTPRequestHandler):
             def do_GET(self):
                 self.server.requests.append(self.path)
+                if getattr(self.server, "cli_sequence", False):
+                    if len(self.server.requests) > 2:
+                        self.send_error(503)
+                        return
+                    if len(self.server.requests) == 2:
+                        self.server.payload["entities"][0]["points"] = [275, 225]
                 body = json.dumps(self.server.payload).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -207,6 +216,73 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("[PREVIOUS_DISTINCT_POSITION] x=2.25m y=1.75m", outputs[1][0]["text"])
                 image_url = next(part["image_url"] for part in outputs[1] if part.get("type") == "input_image")
                 self.assertEqual(base64.b64decode(image_url.split(",", 1)[1]), frame)
+
+                # Windows job wrapper owns the CLI and its proxy on test timeout.
+                for include_image in ((False, True) if os.name == "nt" else ()):
+                    with self.subTest(include_image=include_image):
+                        started = await first.request("thread/start", {"model": "synthetic", "ephemeral": True})
+                        self.assertNotIn("error", started)
+                        cli_thread = started["result"]["thread"]["id"]
+                        self.assertTrue(started["result"]["thread"]["ephemeral"])
+                        map_server.requests.clear()
+                        map_server.payload["entities"][0]["points"] = [225, 225]
+                        map_server.cli_sequence = True
+                        cli_env = dict(source_env, LOCALAPPDATA=str(root / f"cli-data-{include_image}"),
+                                       PYTHONPATH=os.pathsep.join((str(Path(__file__).resolve().parent.parent),
+                                                                   str(Path(websockets.__file__).resolve().parent.parent))))
+                        image_args = ["--include-synthetic-image"] if include_image else []
+                        cli = await asyncio.create_subprocess_exec(
+                            sys.executable, "-B", str(Path(__file__).with_name("owned_cli_job.py")),
+                            sys.executable, "-B", "-m", "room_context_bridge.cli", "--codex-exe", exe,
+                            "--socket", str(sock_path), "--thread", cli_thread, "--interval", "0.05",
+                            "--enable-configured-source", *image_args,
+                            cwd=str(Path(__file__).resolve().parent.parent), env=cli_env,
+                            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.PIPE, creationflags=flags)
+                        processes.append(cli)
+                        try:
+                            cli_stdout, _ = await asyncio.wait_for(cli.communicate(), 30)
+                        except TimeoutError:
+                            cli.kill()
+                            await cli.wait()
+                            raise
+                        self.assertEqual(cli.returncode, 2)
+                        self.assertEqual(json.loads(cli_stdout), {"state": "unavailable"})
+                        self.assertEqual(map_server.requests, ["/api/v2/robot/state/map"] * 3)
+                        provider.received.clear()
+                        provider.payloads.clear()
+                        marker = f"Synthetic CLI image={include_image}"
+                        turn = await first.request("turn/start", {"threadId": cli_thread, "input": [
+                            {"type": "text", "text": marker, "text_elements": []}]})
+                        self.assertNotIn("error", turn, "synthetic CLI turn/start rejected")
+                        self.assertTrue(await asyncio.to_thread(provider.received.wait, 15), "fake provider not reached")
+                        items = provider.payloads[-1].get("input", [])
+                        self.assertTrue(any(
+                            item.get("role") == "user" and isinstance(item.get("content"), list) and any(
+                                isinstance(part, dict) and part.get("text") == marker
+                                for part in item["content"]
+                            ) for item in items if isinstance(item, dict)
+                        ), "fake provider payload did not contain the selected test turn")
+                        outputs = [item.get("output") for item in items if isinstance(item, dict)
+                                   and item.get("type") == "function_call_output"
+                                   and item.get("name") == "room_context_bridge"]
+                        self.assertEqual(len(outputs), 2)
+                        self.assertIn("[ROOM_GRID]", outputs[0][0]["text"])
+                        self.assertIn("[SYNTHETIC_CAMERA]", outputs[1][0]["text"])
+                        self.assertIn("event=2", outputs[1][0]["text"])
+                        self.assertIn("x=2.75m y=1.75m", outputs[1][0]["text"])
+                        self.assertIn("[PREVIOUS_DISTINCT_POSITION] x=2.25m y=1.75m", outputs[1][0]["text"])
+                        images = [part["image_url"] for part in outputs[1] if part.get("type") == "input_image"]
+                        self.assertEqual(len(images), int(include_image))
+                        if include_image:
+                            notes = [part["text"] for part in outputs[1] if part.get("type") == "input_text"][1:]
+                            self.assertEqual(len(notes), 1)
+                            note = json.loads(notes[0])
+                            self.assertEqual((note["event_id"], note["kind"], note["physical_camera"]),
+                                             (2, "synthetic_prepared_frame", False))
+                            self.assertTrue(images[0].startswith("data:image/jpeg;base64,"))
+                            _, expected_jpeg = prepare_phone_image(render_simulated_phone_frame(2), "image/png")
+                            self.assertEqual(base64.b64decode(images[0].split(",", 1)[1], validate=True), expected_jpeg)
             finally:
                 for client in clients:
                     await client.close()
