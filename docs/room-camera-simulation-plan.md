@@ -47,7 +47,8 @@ States: pending, in progress, completed, negative result, blocked.
 Stage 4. Transport-independent simulated-phone reply correlation candidate
 `1452b6e` passed 87/87 independent synthetic tests. It checks matching event ID
 and nonce before image preparation; the legacy bytes callback intentionally
-does not check correlation. It must not be confused with authentication, a real
+does not check correlation. Installed `1b185c0` and public `1e2316b3` share
+tree `c2224fe`. It must not be confused with authentication, a real
 camera, verified capture time or a network protocol. Explicit command-line
 launcher candidate `3babc30` passed 3/3
 independent tests; `893dd2f` was source-reviewed. The local synthetic
