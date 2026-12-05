@@ -91,8 +91,8 @@ peak working set of 81,723,392 bytes; see `camera-representation-evaluation.md`
 for baseline and limits. It is not a worst-case memory bound.
 The simulated phone source was connected to image preparation with an optional
 typed JPEG reconstruction at `c27cfc8`; its frozen full Python suite passed
-120/120. Integration and publication are pending. The default reconstruction
-remains PNG, and real camera input remains absent.
+120/120. Installed `2b7bd89` and public `3b6170f` share tree `c201b0cc`.
+The default reconstruction remains PNG, and real camera input remains absent.
 
 ## Next
 
