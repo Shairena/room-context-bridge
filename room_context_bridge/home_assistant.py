@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from .vacuum_sources import MAX_MAP_BYTES, VacuumSourceError, _NoRedirect
 
 MAX_IMAGE_PIXELS = 16_000_000
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 def _request(base_url: str, entity: str, token: str, path: str) -> tuple[bytes, str]:
     try:
@@ -101,9 +102,13 @@ def read_home_assistant_image(base_url: str, entity: str, token: str) -> tuple[b
     return data, validate_still_image(data, content_type)
 
 
-def validate_still_image(data: bytes, content_type: str, *, max_pixels: int = MAX_IMAGE_PIXELS) -> str:
-    if (not isinstance(data, bytes) or len(data) > MAX_MAP_BYTES or isinstance(max_pixels, bool)
-            or not isinstance(max_pixels, int) or not 1 <= max_pixels <= MAX_IMAGE_PIXELS):
+def validate_still_image(data: bytes, content_type: str, *, max_pixels: int = MAX_IMAGE_PIXELS,
+                         max_bytes: int = MAX_MAP_BYTES) -> str:
+    if (not isinstance(data, bytes) or not isinstance(content_type, str)
+            or isinstance(max_bytes, bool) or not isinstance(max_bytes, int)
+            or not 1 <= max_bytes <= MAX_IMAGE_BYTES or len(data) > max_bytes
+            or isinstance(max_pixels, bool) or not isinstance(max_pixels, int)
+            or not 1 <= max_pixels <= MAX_IMAGE_PIXELS):
         raise VacuumSourceError("home_assistant_invalid_image")
     formats = {"image/png": "PNG", "image/jpeg": "JPEG"}
     expected = formats.get(content_type)

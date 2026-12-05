@@ -1,10 +1,13 @@
 import unittest
+import random
 from io import BytesIO
 from unittest.mock import patch
 
 from PIL import Image
 
 from room_context_bridge.phone_image import prepare_phone_image
+from room_context_bridge.home_assistant import MAX_IMAGE_BYTES, validate_still_image
+from room_context_bridge.vacuum_sources import MAX_MAP_BYTES, VacuumSourceError
 from room_context_bridge.synthetic_camera import edge_text
 
 
@@ -78,3 +81,34 @@ class PhoneImageTests(unittest.TestCase):
             self.assertEqual(image.size, (384, 512))
             self.assertEqual(len(image.getexif()), 0)
             image.load()
+
+    def test_phone_accepts_valid_jpeg_larger_than_map_limit(self):
+        size = (2048, 2048)
+        pixels = random.Random(42).randbytes(size[0] * size[1] * 3)
+        source = BytesIO()
+        Image.frombytes("RGB", size, pixels).save(source, format="JPEG", quality=100)
+        data = source.getvalue()
+        self.assertGreater(len(data), MAX_MAP_BYTES)
+        with self.assertRaises(VacuumSourceError):
+            validate_still_image(data, "image/jpeg")
+        edges, jpeg = prepare_phone_image(data, "image/jpeg")
+        self.assertEqual(len(edges.splitlines()), 12)
+        with Image.open(BytesIO(jpeg)) as image:
+            self.assertEqual(image.size, (512, 512))
+            image.load()
+
+    def test_phone_encoded_limit_is_enforced(self):
+        source = BytesIO()
+        Image.new("RGB", (8, 8), "red").save(source, format="JPEG")
+        with patch("room_context_bridge.phone_image.MAX_IMAGE_BYTES", 64):
+            with self.assertRaisesRegex(ValueError, "encoded byte limit"):
+                prepare_phone_image(source.getvalue(), "image/jpeg")
+
+    def test_shared_encoded_limit_rejects_invalid_overrides(self):
+        source = BytesIO()
+        Image.new("RGB", (2, 2), "red").save(source, format="PNG")
+        data = source.getvalue()
+        self.assertEqual(validate_still_image(data, "image/png"), "png")
+        for limit in (True, 0, -1, MAX_IMAGE_BYTES + 1):
+            with self.subTest(limit=limit), self.assertRaises(VacuumSourceError):
+                validate_still_image(data, "image/png", max_bytes=limit)

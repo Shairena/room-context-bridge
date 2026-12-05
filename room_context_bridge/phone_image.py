@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from io import BytesIO
 
-from .home_assistant import validate_still_image
+from .home_assistant import MAX_IMAGE_BYTES, validate_still_image
 from .synthetic_camera import _edge_text_from_image
 from .vacuum_sources import VacuumSourceError
 
@@ -18,8 +18,11 @@ def prepare_phone_image(data: bytes, content_type: str, *, max_dimension: int = 
         raise ValueError("max_dimension must be a positive integer")
     if isinstance(quality, bool) or not isinstance(quality, int) or not 1 <= quality <= 100:
         raise ValueError("quality must be an integer from 1 to 100")
+    if isinstance(data, bytes) and len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("phone image exceeds encoded byte limit")
     try:
-        image_format = validate_still_image(data, content_type, max_pixels=MAX_PHONE_PIXELS)
+        image_format = validate_still_image(data, content_type, max_pixels=MAX_PHONE_PIXELS,
+                                            max_bytes=MAX_IMAGE_BYTES)
     except VacuumSourceError as exc:
         if str(exc) == "home_assistant_image_dependency_missing":
             raise RuntimeError("phone image dependency missing") from None

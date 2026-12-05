@@ -80,14 +80,17 @@ after resizing, and removes ICC profiles without color-managed conversion;
 neither output is claimed equivalent to the original image.
 A larger-input revision passed 30/30 independent scoped tests at `5960f62`;
 its synthetic JPEG fixture has about 13 megapixels. Installed `7ce99aa` and
-public `ecd0636` share tree `2bbc439a`. The 5-MiB encoded input cap remains, validation still
-fully decodes the image, and actual phone compatibility remains unverified.
+public `ecd0636` share tree `2bbc439a`. A phone-only 20-MiB encoded-input
+revision passed 58/58 independent scoped tests at `2ce471f`, plus a focused
+valid-image boundary test at `d148ee2`; integration and publication are pending.
+Map images retain their 5-MiB limit. Validation
+still fully decodes the image, and actual phone compatibility remains unverified.
 
 ## Next
 
-Address the helper's source-pixel and 5-MiB input limits before assuming it can
-accept a native phone photo. Compare capture-side resizing against a bounded
-decoder using synthetic fixtures, then investigate the opt-in delivery
+Integrate the verified phone-only encoded-byte revision. Compare capture-side
+resizing against a bounded decoder using
+synthetic fixtures, then investigate the opt-in delivery
 mechanism and permission-based phone integration. Do not claim that a real
 model has received live data.
 

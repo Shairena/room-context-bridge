@@ -297,12 +297,13 @@ at full resolution. ICC profiles are removed without color-managed conversion;
 color fidelity for images with nonstandard profiles is not established.
 Defaults (512-pixel longest side, JPEG quality 70) are adjustable working values,
 not an optimized token or quality guarantee. This helper uses the shared image
-validator with limits of 5 MiB and sixteen million source pixels; larger captures
+validator with working limits of 20 MiB and sixteen million source pixels; larger captures
 need a lower-resolution capture or a separately reviewed limit. Removing
 metadata does not remove visible private content, and contours are not
 anonymization. JPEG decoding uses Pillow's draft mode for the resizing pass,
 but validation first performs a full decode; memory use is not bounded by the
 output dimensions. The helper is not yet connected to a physical phone.
+The separate Home Assistant map-image limit remains 5 MiB.
 To run a fully isolated six-observation route without configuring a source or
 using the normal state database:
 
