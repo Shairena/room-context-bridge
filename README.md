@@ -11,6 +11,22 @@ The MCP Python SDK is pinned to `2.3.0`. That version uses `MCPServer` from `mcp
 
 ## Install and exercise the simulator
 
+After installing the requirements, an isolated offline demonstration is:
+
+```powershell
+& .\.venv\Scripts\python.exe -m room_context_bridge.simulator
+```
+
+It converts a fictional Valetudo-format map and prints its text grid followed
+by two position updates with simulated phone contours. It uses a temporary
+database, makes no network requests and does not connect to a phone or model.
+The receipt times and map are fictional, and the contours do not identify
+objects. This command does not populate the ordinary bridge state.
+
+The older persistent route below is a different simulator and **does** write
+to the bridge's ordinary local database. Use it only with a separate data
+directory when real observations must be preserved.
+
 From this directory in PowerShell:
 
 ```powershell

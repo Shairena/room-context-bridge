@@ -46,6 +46,13 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An offline user-facing `python -m room_context_bridge.simulator` demonstration
+passed independent test 1/1 and CLI execution at `871bc80`. It generates a fictional Valetudo-format map and
+receipt times, converts it through the existing map parser, emits the initial
+grid and two position/contour updates, and uses a temporary database. It does
+not connect to a model or write ordinary bridge state. The earlier persistent
+synthetic route is separate and can replace the ordinary current state.
+
 An in-process synthetic wake experiment passed 5/5 independent tests at
 `3a3aa4d`, plus an error-shape probe. It pairs the existing inject operation with a fake `turn/start` after an accepted
 injection, with no wake on a duplicate or after stop. It does not connect to

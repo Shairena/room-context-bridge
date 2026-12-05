@@ -41,6 +41,15 @@ user database, or configuration is accessed by this research.
   can persist content in chat history, so a real photo must not be sent without
   an explicit retention/privacy decision. Failure to receive a reply does not
   prove that the injection was not recorded.
+- In the pinned [turn protocol](https://github.com/openai/codex/blob/rust-v0.174.0-alpha.17/codex-rs/app-server-protocol/src/protocol/v2/turn.rs),
+  `TurnCompletedNotification` carries the thread ID and a turn object (accessed
+  2026-12-06). The bridge's current stream and WebSocket clients discard
+  notifications while awaiting a response. Consequently they cannot use that
+  notification to know when a started turn ends; a `turn/start` acknowledgement
+  alone is insufficient to serialize automatic turns. A future implementation
+  should also handle an event arriving before a response, as well as ordering,
+  matching IDs, disconnection and timeouts. This is a source-level observation,
+  not a tested Desktop integration.
 
 These links were accessed on 2026-12-05. A desktop binary was previously
 identified as version `0.171.0-alpha.13.2`, but its byte-for-byte correspondence
