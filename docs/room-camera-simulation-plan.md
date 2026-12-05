@@ -82,15 +82,16 @@ A larger-input revision passed 30/30 independent scoped tests at `5960f62`;
 its synthetic JPEG fixture has about 13 megapixels. Installed `7ce99aa` and
 public `ecd0636` share tree `2bbc439a`. A phone-only 20-MiB encoded-input
 revision passed 58/58 independent scoped tests at `2ce471f`, plus a focused
-valid-image boundary test at `d148ee2`; integration and publication are pending.
+valid-image boundary test at `d148ee2`; installed `10dfd9c` and public
+`eb62d67` share tree `00ec54aa`.
 Map images retain their 5-MiB limit. Validation
 still fully decodes the image, and actual phone compatibility remains unverified.
 
 ## Next
 
-Integrate the verified phone-only encoded-byte revision. Compare capture-side
-resizing against a bounded decoder using
-synthetic fixtures, then investigate the opt-in delivery
+Measure peak memory on synthetic fixtures before treating the phone-image bounds
+as a practical budget. Compare capture-side resizing against a bounded decoder,
+then investigate the opt-in delivery
 mechanism and permission-based phone integration. Do not claim that a real
 model has received live data.
 
