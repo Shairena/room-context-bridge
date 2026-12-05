@@ -73,7 +73,8 @@ the same context may be delivered again; exactly-once delivery is not claimed.
 An opt-in fake-recipient experiment hands over the exact prepared synthetic
 JPEG from memory by event ID. Full Python tests passed 128/128 at `4b1fadd`;
 the context-comparison correction passed 14/14 scoped tests at `898c873`.
-Integration and publication are pending. The image is removed from the fake buffer after
+Installed `a3ca2fb` and public `3f26f31` share tree `6c65f7a4`.
+The image is removed from the fake buffer after
 acknowledgement; if the buffer is lost, the recipient gets `image_not_retained`,
 not an image reconstructed and mislabeled as the original. It does not enable a
 live recipient or physical camera. The demo
