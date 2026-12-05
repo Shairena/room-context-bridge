@@ -286,6 +286,21 @@ not automatically attach this image.
 
 This mode never accesses a phone camera. A real Redmi 9 adapter, permissions,
 transport, live timing and capture on a physical device remain future work.
+
+`room_context_bridge.phone_image.prepare_phone_image` prepares explicitly
+supplied JPEG or PNG bytes in memory as text edges and a resized JPEG; it does
+not acquire or send a frame. It applies EXIF orientation, does not copy source
+EXIF, ICC or other application metadata to the new JPEG, flattens transparency
+on white, and never enlarges the image. Generic JFIF fields may still be present.
+Edges are computed after resizing and can differ from edges extracted directly
+at full resolution. ICC profiles are removed without color-managed conversion;
+color fidelity for images with nonstandard profiles is not established.
+Defaults (512-pixel longest side, JPEG quality 70) are adjustable working values,
+not an optimized token or quality guarantee. This helper uses the shared image
+validator with limits of 5 MiB and four million decoded pixels; larger captures
+need a lower-resolution capture or a separately reviewed limit. Removing
+metadata does not remove visible private content, and contours are not
+anonymization. The helper is not yet connected to a physical phone.
 To run a fully isolated six-observation route without configuring a source or
 using the normal state database:
 

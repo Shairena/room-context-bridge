@@ -56,16 +56,22 @@ def render_simulated_phone_frame(event_id: int) -> bytes:
 
 def edge_text(image_bytes: bytes) -> str:
     """Return contrast edges only; this does not recognize objects or anonymize."""
-    from PIL import Image, ImageFilter
+    from PIL import Image
 
     validate_still_image(image_bytes, "image/png", max_pixels=4_000_000)
     with Image.open(BytesIO(image_bytes), formats=["PNG"]) as image:
-        reduced = image.convert("L").resize((EDGE_WIDTH, EDGE_HEIGHT), Image.Resampling.LANCZOS)
-        edges = reduced.filter(ImageFilter.FIND_EDGES)
-        pixels = edges.load()
-        return "\n".join("".join("?" if x in {0, EDGE_WIDTH - 1} or y in {0, EDGE_HEIGHT - 1}
-                                 else "#" if pixels[x, y] >= EDGE_THRESHOLD else "."
-                                 for x in range(EDGE_WIDTH)) for y in range(EDGE_HEIGHT))
+        return _edge_text_from_image(image)
+
+
+def _edge_text_from_image(image) -> str:
+    from PIL import Image, ImageFilter
+
+    reduced = image.convert("L").resize((EDGE_WIDTH, EDGE_HEIGHT), Image.Resampling.LANCZOS)
+    edges = reduced.filter(ImageFilter.FIND_EDGES)
+    pixels = edges.load()
+    return "\n".join("".join("?" if x in {0, EDGE_WIDTH - 1} or y in {0, EDGE_HEIGHT - 1}
+                             else "#" if pixels[x, y] >= EDGE_THRESHOLD else "."
+                             for x in range(EDGE_WIDTH)) for y in range(EDGE_HEIGHT))
 
 
 def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthetic_frame,

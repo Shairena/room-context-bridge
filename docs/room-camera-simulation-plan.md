@@ -22,7 +22,10 @@ States: pending, in progress, completed, negative result, blocked.
    tests; final `08dc124` passed 62/62 independent targeted tests, including
    synthetic HA/MCP/store/hook and a separate output-budget probe. These do not
    prove live delivery, physical alignment, or real phone-camera operation.
-3. **pending** — Representation research and evaluation. Compare compact
+3. **in progress** — Representation research and evaluation. Owner: Luna;
+   active goal: simulator-backed room/camera context; worktree:
+   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
+   Compare compact
    contours/text with resized images on synthetic fixtures, recording size,
    errors and information lost. Do not assert that edges identify objects or
    imply a fixed token cost. Preserve an explicitly chosen image fallback.
@@ -30,10 +33,7 @@ States: pending, in progress, completed, negative result, blocked.
    camera source for the intended Redmi 9, with explicit start/stop, privacy,
    local transport, and version-specific background restrictions. Device model,
    installed Android version, permissions, and live compatibility remain unverified.
-5. **in progress** — Automatic delivery to a selected chat. Owner: Luna; active
-   goal: simulator-backed room/camera context; worktree:
-   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
-   The current hook emits
+5. **pending** — Automatic delivery to a selected chat. The current hook emits
    context only on a later hook event and does not start a turn. Design an
    explicit opt-in destination and validate automatic map, movement and frame
    delivery first against a synthetic recipient, including stop and failure
@@ -44,7 +44,7 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Stage 5. Map conversion and synthetic camera events are integrated and
+Stage 3. Map conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
 synthetic comparison independently verified on `ad335fa` (probe exit 0).
 An explicit typed-image fallback for synthetic reconstructions passed 43/43
@@ -72,12 +72,17 @@ accepts but its acknowledgement fails,
 the same context may be delivered again; exactly-once delivery is not claimed.
 `docs/codex-delivery-research.md` records a source-only candidate route and its
 unverified boundaries; it does not select or enable a live recipient.
+An in-memory JPEG/PNG preparation helper passed 34/34 independent scoped
+tests at `92f2609`; integration and publication are pending. No physical camera
+input or user data is used in its synthetic tests. It computes edges
+after resizing, and removes ICC profiles without color-managed conversion;
+neither output is claimed equivalent to the original image.
 
 ## Next
 
-Investigate an opt-in delivery mechanism for a selected client. Do not claim that a real model has
-received live data. Return to representation evaluation and the permission-based
-phone integration design.
+Finish and independently verify in-memory image preparation on synthetic
+fixtures. Then investigate the opt-in delivery mechanism and permission-based
+phone integration. Do not claim that a real model has received live data.
 
 ## Research Notes
 
@@ -86,6 +91,11 @@ phone integration design.
   https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
   and https://developer.android.com/codelabs/camerax-getting-started
   (accessed 2026-12-05).
+- A [regional Redmi 9 specification](https://www.mi.com/es/redmi-9/specs/)
+  lists a 13-megapixel main camera (accessed 2026-12-05). This does not identify
+  the user's exact device or capture mode. A native frame may exceed the current
+  phone-image input limits; a future adapter needs to request a suitable capture
+  size or revisit those limits before real-device use.
 - Browser camera access requires a secure context and user permission:
   https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia
   (accessed 2026-12-05).
