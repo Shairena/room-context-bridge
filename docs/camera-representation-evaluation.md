@@ -65,6 +65,50 @@ encoding source: https://github.com/openai/tiktoken and
 https://github.com/openai/tiktoken/blob/main/tiktoken_ext/openai_public.py
 (accessed 2026-12-05).
 
+## Edge Border Probe
+
+The current 18-by-12 edge grid always marks its outermost cells `?` as
+unassessed. A lossless alternative is to send the 16-by-10 interior with the
+explicit label `[16x10 interior; border of 18x12 unassessed]`. On one local
+run of `experiments.synthetic_delivery.run_demo()`, the four complete synthetic
+camera contexts used 300, 300, 302 and 304 `o200k_base` tokens; replacing only
+the grid with the labelled interior yielded 298, 299, 300 and 302 tokens.
+That is a mean reduction of 1.75 tokens per full context in this run, excluding
+request framing. The timestamps vary across runs and may alter counts. This
+small sample does not establish a general saving or model comprehension. The
+production format is unchanged.
+
+To repeat with `tiktoken==0.12.0` and a locally cached `o200k_base` vocabulary,
+run the following from the repository root. `run_demo()` uses a temporary SQLite
+database and generated frames; it does not contact a device or model. A missing
+tiktoken vocabulary may cause tiktoken itself to download it.
+
+```python
+from statistics import mean
+import tiktoken
+from experiments.synthetic_delivery import run_demo
+
+tokenizer = tiktoken.get_encoding("o200k_base")
+contexts = [text for text in run_demo()["contexts"] if "[SYNTHETIC_CAMERA]" in text]
+savings = []
+for context in contexts:
+    rows = context.splitlines()[-12:]
+    assert len(rows) == 12 and all(len(row) == 18 for row in rows)
+    assert all(char == "?" for char in rows[0] + rows[-1])
+    assert all(row[0] == row[-1] == "?" for row in rows)
+    interior = [row[1:-1] for row in rows[1:-1]]
+    assert ["?" * 18, *["?" + row + "?" for row in interior], "?" * 18] == rows
+    original = "\n".join(rows)
+    compact = "[16x10 interior; border of 18x12 unassessed]\n" + "\n".join(interior)
+    replacement = context[:-len(original)] + compact
+    savings.append(len(tokenizer.encode(context)) - len(tokenizer.encode(replacement)))
+print({"contexts": len(savings), "tokens_saved_each": savings, "mean": mean(savings)})
+```
+
+An initial exploratory command accidentally used literal backslash-n characters
+instead of newlines in the replacement; its counts are not used above. The
+corrected command and reconstruction assertion produced the reported result.
+
 ## One Windows Memory Probe
 
 An independent probe on source `10dfd9c` (tree `00ec54aa`) generated one

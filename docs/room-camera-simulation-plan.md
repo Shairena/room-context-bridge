@@ -53,6 +53,9 @@ It found RLE used more `o200k_base` tokens on all 64 synthetic frames despite
 using fewer bytes. It does not change the production context format; other
 models, real images and visual comprehension remain untested. Installed
 `2455e2b` and public `f43454db` share tree `1f4d7aa`.
+The labelled edge-border alternative was independently repeated at `d93ba71`:
+four full synthetic camera contexts saved 2, 1, 2 and 2 `o200k_base` tokens.
+The production grid remains unchanged; model comprehension was not tested.
 An explicit typed-image fallback for synthetic reconstructions passed 43/43
 independent scoped tests at `1c76f61`; installed `e6961e5` and public
 `35df96a` share tree `c4a5832`.
