@@ -163,7 +163,8 @@ not an independent rerun. An explicit-socket bridge candidate `ce8e49a` passed
 repeated cancellation could interrupt cleanup, and a final wait error does not
 confirm reaping. Shielded cleanup candidate `47bd8d7` passed 6/6 independent
 tests; a cleanup error can replace a pending cancellation. Cancellation during
-process creation and final wait failure remain outside its guarantee. Child
+process creation and final wait failure remain outside its guarantee. Installed
+`b5b1748` and public `714fc44` share tree `4859dbd`. Child
 `64b97b8` locally passed the same isolated app-server
 smoke through that bridge with synthetic refresh and image lookup. Its smoke
 was source-reviewed but not independently run. Installed `c1da139` and public
