@@ -59,7 +59,12 @@ def main(*, session_id: str | None = None) -> int:
     try:
         event = json.load(sys.stdin)
         if not isinstance(event, dict) or (
-            session_id is not None and event.get("session_id") != session_id
+            session_id is not None
+            and (
+                event.get("session_id") != session_id
+                or "agent_id" in event
+                or "agent_type" in event
+            )
         ):
             return 0
         path = default_database_path()

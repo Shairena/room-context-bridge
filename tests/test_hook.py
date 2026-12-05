@@ -25,10 +25,19 @@ class HookTests(unittest.TestCase):
             env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE") if key in os.environ}
             env["LOCALAPPDATA"] = directory
             command = [sys.executable, "-m", "room_context_bridge.hook", "--session-id", "allowed"]
-            for session, expected in (("other", False), ("allowed", True)):
+            cases = [
+                ({"session_id": "other"}, False),
+                ({}, False),
+                ({"session_id": "allowed", "agent_id": "child"}, False),
+                ({"session_id": "allowed", "agent_id": ""}, False),
+                ({"session_id": "allowed", "agent_type": None}, False),
+                ({"session_id": "allowed", "agent_type": "worker"}, False),
+                ({"session_id": "allowed"}, True),
+            ]
+            for fields, expected in cases:
                 process = subprocess.run(
                     command,
-                    input=json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": session}),
+                    input=json.dumps({"hook_event_name": "UserPromptSubmit", **fields}),
                     text=True, capture_output=True, check=True, timeout=10, env=env,
                     cwd=Path(__file__).resolve().parents[1],
                 )
@@ -37,6 +46,8 @@ class HookTests(unittest.TestCase):
                 if expected:
                     output = json.loads(process.stdout)
                     self.assertIn("[SYNTHETIC ROOM]", output["hookSpecificOutput"]["additionalContext"])
+                else:
+                    self.assertIsNone(store.last_hook_fingerprints("allowed"))
 
     def test_only_user_prompt_submit_receives_additional_context(self):
         with tempfile.TemporaryDirectory() as directory:

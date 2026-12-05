@@ -84,7 +84,10 @@ To configure it manually, replace `C:/path/to/room-context-bridge` below with th
 
 Do not install the hook automatically. It runs on every matching user prompt after the user trusts it.
 To restrict it to one Codex session, append `--session-id SESSION_ID` to each
-hook command. Events from other sessions then produce no room context.
+hook command. Events from other sessions and events carrying `agent_id` or
+`agent_type` then produce no room context. Codex shares a session ID with
+descendants; not all possible descendant event forms are known to include those
+fields, so this is not a guarantee of isolation from every descendant.
 
 ## Deliberate limits
 
