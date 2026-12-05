@@ -248,6 +248,13 @@ event, so existing `synthetic` events keep their previous reconstruction path.
 The simulated phone frame goes through the same in-memory JPEG/PNG preparation
 helper described below before its edges are stored; neither input frame nor
 prepared JPEG is retained in the event database.
+The optional `on_phone_image` callback on the synthetic worker can hand the
+prepared JPEG to an in-process consumer. Handoff failures are returned with
+event IDs; a successful callback does not prove a model received the image.
+The callback runs after the edges are stored; failed image handoff does not
+erase them or retain the JPEG for retry. The caller owns any in-memory buffer.
+This callback is not enabled by the MCP refresh tool and does not implement a
+physical phone or automatic delivery to a chat.
 The simulated phone position and physical relation to the robot remain unknown;
 the generated content is not a prediction of a real room. Event status records
 use a `_phone` suffix internally without changing the SQLite schema. Failures

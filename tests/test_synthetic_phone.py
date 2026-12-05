@@ -79,6 +79,19 @@ class SimulatedPhoneTests(unittest.TestCase):
                 self.assertIsNone(event["edges"])
                 self.assertNotIn("private", json.dumps(event))
 
+    def test_prepared_image_handoff_failure_is_reported_without_erasing_edges(self):
+        self.store.record(self.states[0], queue_synthetic_camera=True, simulated_phone=True)
+        self.store.record(self.states[1], queue_synthetic_camera=True, simulated_phone=True)
+        def fail_handoff(_, __):
+            raise RuntimeError("private sink failure")
+        result = process_synthetic_camera_events(self.store, on_phone_image=fail_handoff)
+        self.assertEqual((result["ready"], result["image_handoff_failed"]), (1, 1))
+        self.assertEqual(result["image_handoff_failed_ids"], [2])
+        event = self.store.synthetic_camera_event(2)
+        self.assertEqual(event["status"], "ready")
+        self.assertIsNotNone(event["edges"])
+        self.assertNotIn("private", json.dumps(event))
+
     def test_jpeg_capture_is_prepared_and_invalid_capture_fails(self):
         self.store.record(self.states[0], queue_synthetic_camera=True, simulated_phone=True)
         self.store.record(self.states[1], queue_synthetic_camera=True, simulated_phone=True)

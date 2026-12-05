@@ -75,9 +75,11 @@ def _edge_text_from_image(image) -> str:
 
 
 def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthetic_frame,
-                                    capture_phone=render_simulated_phone_frame) -> dict:
+                                    capture_phone=render_simulated_phone_frame,
+                                    on_phone_image=None) -> dict:
     """Process a bounded batch; failures remain visible in the event record."""
     ready = failed = 0
+    image_handoff_failed = []
     for _ in range(MAX_EVENTS_PER_REFRESH):
         event = store.claim_synthetic_camera_event()
         if event is None:
@@ -98,7 +100,7 @@ def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthe
                     content_type = "image/jpeg"
                 else:
                     raise ValueError("unsupported simulated frame")
-                edges, _ = prepare_phone_image(frame, content_type)
+                edges, jpeg = prepare_phone_image(frame, content_type)
             else:
                 edges = edge_text(frame)
         except Exception:
@@ -107,4 +109,13 @@ def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthe
         else:
             store.finish_synthetic_camera_event(event_id, edges=edges, captured_at=captured_at)
             ready += 1
-    return {"ready": ready, "failed": failed, "remaining": store.pending_synthetic_camera_events()}
+            if is_phone and on_phone_image is not None:
+                try:
+                    on_phone_image(event_id, jpeg)
+                except Exception:
+                    image_handoff_failed.append(event_id)
+    result = {"ready": ready, "failed": failed, "remaining": store.pending_synthetic_camera_events()}
+    if on_phone_image is not None:
+        result["image_handoff_failed"] = len(image_handoff_failed)
+        result["image_handoff_failed_ids"] = image_handoff_failed
+    return result

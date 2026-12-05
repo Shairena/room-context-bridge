@@ -22,10 +22,7 @@ States: pending, in progress, completed, negative result, blocked.
    tests; final `08dc124` passed 62/62 independent targeted tests, including
    synthetic HA/MCP/store/hook and a separate output-budget probe. These do not
    prove live delivery, physical alignment, or real phone-camera operation.
-3. **in progress** — Representation research and evaluation. Owner: Luna;
-   active goal: simulator-backed room/camera context; worktree:
-   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
-   Compare compact
+3. **pending** — Representation research and evaluation. Compare compact
    contours/text with resized images on synthetic fixtures, recording size,
    errors and information lost. Do not assert that edges identify objects or
    imply a fixed token cost. Preserve an explicitly chosen image fallback.
@@ -33,7 +30,10 @@ States: pending, in progress, completed, negative result, blocked.
    camera source for the intended Redmi 9, with explicit start/stop, privacy,
    local transport, and version-specific background restrictions. Device model,
    installed Android version, permissions, and live compatibility remain unverified.
-5. **pending** — Automatic delivery to a selected chat. The current hook emits
+5. **in progress** — Automatic delivery to a selected chat. Owner: Luna; active
+   goal: simulator-backed room/camera context; worktree:
+   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
+   The current hook emits
    context only on a later hook event and does not start a turn. Design an
    explicit opt-in destination and validate automatic map, movement and frame
    delivery first against a synthetic recipient, including stop and failure
@@ -44,7 +44,7 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Stage 3. Map conversion and synthetic camera events are integrated and
+Stage 5. Map conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
 synthetic comparison independently verified on `ad335fa` (probe exit 0).
 An explicit typed-image fallback for synthetic reconstructions passed 43/43
@@ -70,6 +70,18 @@ and public `38592d8` share tree `3ad95685`. Its demo supplies synthetic inputs a
 Neither connects to Codex or a model. If the recipient
 accepts but its acknowledgement fails,
 the same context may be delivered again; exactly-once delivery is not claimed.
+An opt-in fake-recipient experiment hands over the exact prepared synthetic
+JPEG from memory by event ID. Full Python tests passed 128/128 at `4b1fadd`;
+the context-comparison correction passed 14/14 scoped tests at `898c873`.
+Integration and publication are pending. The image is removed from the fake buffer after
+acknowledgement; if the buffer is lost, the recipient gets `image_not_retained`,
+not an image reconstructed and mislabeled as the original. It does not enable a
+live recipient or physical camera. The demo
+caller owns the buffer; it is not bounded or persistent and is not a production
+delivery queue. A failed worker handoff reports event IDs but does not store the
+image for retry; stored edges remain available. Image metadata refers to the
+frame-key comparison already present in the accompanying context instead of
+repeating a comparison against a later state read.
 `docs/codex-delivery-research.md` records a source-only candidate route and its
 unverified boundaries; it does not select or enable a live recipient.
 An in-memory JPEG/PNG preparation helper passed 34/34 independent scoped
@@ -93,15 +105,16 @@ The simulated phone source was connected to image preparation with an optional
 typed JPEG reconstruction at `c27cfc8`; its frozen full Python suite passed
 120/120. Installed `2b7bd89` and public `3b6170f` share tree `c201b0cc`.
 The default reconstruction remains PNG, and real camera input remains absent.
+An opt-in multimodal fake-recipient experiment is under development; it does
+not connect to a real chat, device or model.
 
 ## Next
 
-Assess higher-entropy inputs and capture-side resizing before treating the
-phone-image bounds as a practical budget; the one uniform-frame peak is not
-general. Compare capture-side resizing against a bounded decoder,
-then investigate the opt-in delivery
-mechanism and permission-based phone integration. Do not claim that a real
-model has received live data.
+Finish and independently verify the multimodal fake-recipient experiment.
+Then investigate the opt-in delivery mechanism and permission-based phone
+integration. Higher-entropy inputs and capture-side resizing still need
+assessment; the one uniform-frame peak is not general. Do not claim that a
+real model has received live data.
 
 ## Research Notes
 
