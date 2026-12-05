@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .context import MAX_CONTEXT_BYTES, render_context
+from .context import MAX_CONTEXT_BYTES, MAX_MAP_CONTEXT_BYTES, render_context
 from .storage import StateStore, default_database_path
 
 
@@ -48,7 +48,8 @@ def prepare_hook_output(
         "hookSpecificOutput": {
             "hookEventName": event_name,
             "additionalContext": render_context(
-                state, include_map=include_map, previous=previous_position, max_bytes=MAX_CONTEXT_BYTES
+                state, include_map=include_map, previous=previous_position,
+                max_bytes=MAX_MAP_CONTEXT_BYTES if include_map and state.room_map.layout else MAX_CONTEXT_BYTES,
             ),
         }
     }
@@ -68,7 +69,7 @@ def output_for_event(event: dict[str, Any], db_path: Path | None = None) -> dict
 
 def main(*, session_id: str | None = None) -> int:
     try:
-        event = json.load(sys.stdin)
+        event = json.load(getattr(sys.stdin, "buffer", sys.stdin))
         if not isinstance(event, dict) or (
             session_id is not None
             and (
@@ -85,7 +86,7 @@ def main(*, session_id: str | None = None) -> int:
         result, delivery = prepare_hook_output(event, store)
         if result is None:
             return 0
-        sys.stdout.write(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n")
+        sys.stdout.write(json.dumps(result, ensure_ascii=True, separators=(",", ":")) + "\n")
         sys.stdout.flush()
         if delivery is not None:
             store.mark_hook_emitted(*delivery)

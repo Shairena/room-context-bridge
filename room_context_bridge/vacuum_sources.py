@@ -51,8 +51,8 @@ def read_valetudo(base_url: str, *, include_map: bool = False) -> dict:
     """Read one Valetudo map; receipt time is not measurement time."""
     url = _valetudo_url(base_url)
     request = urllib.request.Request(url, headers={"Accept": "application/json", "Accept-Encoding": "identity"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
         with opener.open(request, timeout=5) as response:
             data = response.read(MAX_MAP_BYTES + 1)
     except (OSError, ValueError, http.client.HTTPException):

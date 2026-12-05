@@ -10,7 +10,7 @@ from typing import Any
 
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-_QUALITY = {"ok", "low", "lost"}
+_QUALITY = {"ok", "low", "lost", "unknown"}
 
 
 def _require_id(value: str, field: str) -> None:
@@ -65,6 +65,8 @@ class GridLayout:
     origin_x_m: float
     origin_y_m: float
     legend: tuple[tuple[str, str], ...]
+    y_boundary: str = "upper"
+    outer_boundary: str = "exclusive"
 
     def __post_init__(self) -> None:
         if (not isinstance(self.rows, (tuple, list)) or not isinstance(self.legend, (tuple, list))
@@ -83,6 +85,10 @@ class GridLayout:
             _finite(value, name)
         if self.cell_size_m <= 0:
             raise ValueError("cell_size_m must be positive")
+        if self.y_boundary not in {"upper", "lower"}:
+            raise ValueError("y_boundary must be upper or lower")
+        if self.outer_boundary not in {"exclusive", "inclusive"}:
+            raise ValueError("outer_boundary must be exclusive or inclusive")
         keys = set()
         for item in self.legend:
             if len(item) != 2:
@@ -106,12 +112,15 @@ class RoomMap:
     nodes: tuple[RoomNode, ...]
     edges: tuple[RoomEdge, ...]
     layout: GridLayout | None = None
+    connectivity: str | None = None
 
     def __post_init__(self) -> None:
         _require_id(self.id, "map id")
         _require_id(self.source, "map source")
         if self.layout is not None and not isinstance(self.layout, GridLayout):
             raise ValueError("layout must be a GridLayout")
+        if self.connectivity not in {None, "unknown"}:
+            raise ValueError("connectivity must be unknown or omitted")
         object.__setattr__(self, "nodes", tuple(self.nodes))
         object.__setattr__(self, "edges", tuple(self.edges))
         node_ids = [node.id for node in self.nodes]
@@ -127,17 +136,21 @@ class RoomMap:
 class Pose:
     x_m: float
     y_m: float
-    heading_rad: float
+    heading_rad: float | None
     quality: str
     source: str
     observed_at: datetime
+    time_basis: str = "observed"
 
     def __post_init__(self) -> None:
         _finite(self.x_m, "x_m")
         _finite(self.y_m, "y_m")
-        _finite(self.heading_rad, "heading_rad")
+        if self.heading_rad is not None:
+            _finite(self.heading_rad, "heading_rad")
         if self.quality not in _QUALITY:
-            raise ValueError("quality must be one of: ok, low, lost")
+            raise ValueError("quality must be one of: ok, low, lost, unknown")
+        if self.time_basis not in {"observed", "received"}:
+            raise ValueError("time_basis must be observed or received")
         _require_id(self.source, "pose source")
         object.__setattr__(self, "observed_at", _utc(self.observed_at))
 
@@ -182,6 +195,14 @@ class RoomState:
                 "origin_x_m": layout.origin_x_m, "origin_y_m": layout.origin_y_m,
                 "legend": [list(item) for item in layout.legend],
             }
+            if layout.y_boundary != "upper":
+                value["map"]["layout"]["y_boundary"] = layout.y_boundary
+            if layout.outer_boundary != "exclusive":
+                value["map"]["layout"]["outer_boundary"] = layout.outer_boundary
+        if self.room_map.connectivity is not None:
+            value["map"]["connectivity"] = self.room_map.connectivity
+        if self.pose.time_basis != "observed":
+            value["pose"]["time_basis"] = self.pose.time_basis
         return value
 
     @classmethod
@@ -197,6 +218,7 @@ class RoomState:
                 nodes=tuple(RoomNode(**node) for node in map_data["nodes"]),
                 edges=tuple(RoomEdge(**edge) for edge in map_data["edges"]),
                 layout=layout,
+                connectivity=map_data.get("connectivity"),
             )
             pose = Pose(
                 x_m=pose_data["x_m"],
@@ -205,6 +227,7 @@ class RoomState:
                 quality=pose_data["quality"],
                 source=pose_data["source"],
                 observed_at=datetime.fromisoformat(pose_data["observed_at"]),
+                time_basis=pose_data.get("time_basis", "observed"),
             )
             return cls(room_map=room_map, pose=pose, node_id=value["node_id"])
         except (KeyError, TypeError) as exc:

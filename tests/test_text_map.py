@@ -21,6 +21,8 @@ class TextMapTests(unittest.TestCase):
         self.assertEqual(layout["cell_size_m"], 0.5)
         self.assertEqual(layout["origin_x_m"], -2.0)
         self.assertEqual(layout["rows"][4], "###+HH+###")
+        self.assertNotIn("y_boundary", layout)
+        self.assertNotIn("outer_boundary", layout)
         legacy = RoomState(RoomMap("old", "synthetic", SYNTHETIC_MAP.nodes, SYNTHETIC_MAP.edges), state.pose, "hall")
         self.assertNotIn("layout", legacy.to_dict()["map"])
         self.assertEqual(RoomState.from_dict(legacy.to_dict()), legacy)
@@ -38,6 +40,14 @@ class TextMapTests(unittest.TestCase):
         self.assertIn("[ROOM_MAP_OMITTED]", text)
         self.assertNotIn("[ROOM_GRID]", text)
         self.assertLessEqual(len(text.encode("utf-8")), MAX_CONTEXT_BYTES)
+        with tempfile.TemporaryDirectory() as directory:
+            store = StateStore(Path(directory) / "state.sqlite3")
+            store.record(state)
+            from room_context_bridge.hook import prepare_hook_output
+            output, _ = prepare_hook_output({"hook_event_name": "UserPromptSubmit", "session_id": "s1"}, store)
+            text = output["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("[ROOM_MAP_OMITTED]", text)
+            self.assertNotIn("[ROOM_GRID]", text)
 
     def test_start_then_two_positions_through_hook_subprocess(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -62,7 +72,7 @@ class TextMapTests(unittest.TestCase):
             self.assertIn("origin=(-2,-1.5)m lower-left", initial)
             self.assertIn("col=4 row=3 underlying=H", initial)
             self.assertIn("#LLS#KTKK#", initial)
-            self.assertIn("+=doorway", initial)
+            self.assertIn('"+"="doorway"', initial)
             self.assertIn("1.5 x 1.5 m", initial)
             self.assertIn("sofa in living room", initial)
             self.assertLessEqual(len(initial.encode("utf-8")), MAX_CONTEXT_BYTES)
@@ -95,3 +105,12 @@ class TextMapTests(unittest.TestCase):
             text = render_context(state, include_map=True)
             self.assertIn("outside grid or position lost", text)
             self.assertNotIn("###+@H+###", text)
+
+    def test_existing_grid_outer_top_and_right_edges_remain_exclusive(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        layout = SYNTHETIC_MAP.layout
+        right = layout.origin_x_m + len(layout.rows[0]) * layout.cell_size_m
+        top = layout.origin_y_m + len(layout.rows) * layout.cell_size_m
+        for x, y in ((right, 0), (0, top)):
+            state = RoomState(SYNTHETIC_MAP, Pose(x, y, 0, "ok", "synthetic", start), "hall")
+            self.assertIn("outside grid or position lost", render_context(state, include_map=True))

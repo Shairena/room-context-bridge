@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS hook_delivery (
 """
 
 
+class StaleObservationError(ValueError):
+    """The observation predates the current state."""
+
+
 def default_database_path() -> Path:
     local_app_data = os.environ.get("LOCALAPPDATA")
     base = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
@@ -86,7 +90,7 @@ class StateStore:
             if current is not None:
                 previous = RoomState.from_dict(json.loads(current["state_json"]))
                 if state.pose.observed_at < previous.pose.observed_at:
-                    raise ValueError("observation timestamp is older than the current state")
+                    raise StaleObservationError("observation timestamp is older than the current state")
                 if current["fingerprint"] == fingerprint:
                     if state.pose.observed_at > previous.pose.observed_at:
                         connection.execute(

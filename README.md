@@ -37,8 +37,8 @@ with an explicit marker; `get_room_map` can still return the stored grid.
 
 Older maps with no grid remain valid and are reported as having no supplied
 geometry. The grid is a representation of provided data, not a reconstruction
-from room names, a vacuum image, or camera frames. The Home Assistant and
-Valetudo readers currently do not populate this stored grid or drive the hook.
+from room names, a vacuum image, or camera frames. The Home Assistant reader
+does not populate this stored grid or drive the hook.
 
 ## Connect MCP to Codex manually
 
@@ -51,7 +51,7 @@ args = ["-m", "room_context_bridge.mcp_server"]
 cwd = "C:/path/to/room-context-bridge"
 ```
 
-The server exposes read-only tools: `get_current_state`, `get_room_map`, `get_movement_history`, `get_vacuum_observation`, and `get_vacuum_map_image`. The server does not edit chat messages, send movement commands, or accept a database path from tool arguments.
+The server exposes `get_current_state`, `get_room_map`, `get_movement_history`, `get_vacuum_observation`, `get_vacuum_map_image`, and `refresh_vacuum_state`. Only `refresh_vacuum_state` writes the local room-state database; no tool sends movement commands, edits chat messages, or accepts a database path from tool arguments.
 
 ## Read a vacuum on demand
 
@@ -73,6 +73,43 @@ and heading direction are not inferred. A supported Valetudo installation is
 required; this is not a generic stock-Xiaomi interface. HTTP authentication is
 not implemented; embedded credentials, URL query strings and redirects are
 rejected.
+
+To convert a Valetudo map into the stored text grid, also set
+`ROOM_CONTEXT_VALETUDO_ID` to a stable, non-secret identifier (letters,
+digits, `.`, `_`, `-`; at most 48 characters), different for each robot and
+coordinate frame. Then explicitly call `refresh_vacuum_state`. It fetches
+one map, converts the layers, and records the resulting state in the normal
+local database; this can replace the current state and append history. The
+next configured hook event can emit the grid or position update. No background
+polling is started by this tool. Do not mix the simulator and a real source
+in one database unless replacing the current state is intentional. If the
+stored state has a later timestamp (the synthetic route can run ahead of wall
+clock), refresh returns `vacuum_receipt_older_than_current_state` without
+changing state or history; use a separate data directory for each source.
+
+The converter crops to mapped pixels and the reported position, preserving
+scale and translating Valetudo's top-left centimetre coordinates to metres
+with y increasing upward. On horizontal cell boundaries the position belongs
+to the lower cell, matching the source's top-down pixel index; vertical
+boundaries belong to the right cell. It limits the grid to 24 by 16 cells; when several
+source pixels share a cell, `?` indicates conflicting wall/room information.
+A cell means that source pixels are present, **not** that the entire cell is
+passable or blocked. Walls, room labels, unknown areas, and robot position are
+shown only when supplied; furniture, doorways, adjacency and measurements are
+not inferred. Segment legends include the bounding box of mapped pixels, which
+is not necessarily the actual room size. Room names and legend text are
+untrusted input; they are marked as data, not instructions, in the hook output.
+That marking does not guarantee protection from prompt injection. Source measurement time, heading and position quality are unknown;
+the timestamp is receipt time. Previous coordinates are compared only for the
+same configured identifier and the same converted map. This still assumes the
+source coordinate frame has not silently shifted: change the identifier when
+changing robot or resetting the frame. Initial grid context is bounded to 2048
+UTF-8 bytes; the actual model token count is not measured. The raw grid remains
+available through `get_room_map` if it does not fit the hook context limit.
+
+The Xiaomi/Home Assistant path provides a camera image and optional attributes,
+not the validated Valetudo pixel layers; it cannot yet be converted to this
+grid. Neither path has been tested with a real device.
 
 For a stock Xiaomi Mi Robot Vacuum V1 (`rockrobo.vacuum.v1`), set
 `ROOM_CONTEXT_VACUUM_SOURCE=xiaomi`, `ROOM_CONTEXT_XIAOMI_HOST`, and
