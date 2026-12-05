@@ -151,6 +151,10 @@ enabled; the loop defaults to text-only updates. Candidate `d2908d5` passed
 provide an explicit connection and a source bound to the same store. An
 in-flight synchronous refresh can finish after stop or delay it indefinitely
 if stuck, and unknown acknowledgements require reconciliation before restart.
+An optional WebSocket-over-proxy client is in local development. A separate
+two-client server smoke passed through a synthetic route and fake provider;
+this does not identify an endpoint for the already open Desktop chat. The
+optional dependency and adapter still need independent review and installation.
 
 ## Research Notes
 

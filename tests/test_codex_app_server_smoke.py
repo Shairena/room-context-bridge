@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import importlib.util
 import json
 import os
 import subprocess
@@ -55,6 +56,149 @@ class FakeProvider(BaseHTTPRequestHandler):
 
 
 class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_two_clients_share_isolated_server(self):
+        exe = os.environ.get("ROOM_CONTEXT_TEST_CODEX_EXE")
+        if not exe:
+            self.skipTest("set ROOM_CONTEXT_TEST_CODEX_EXE to run the isolated app-server smoke")
+        if importlib.util.find_spec("websockets") is None:
+            self.skipTest("install the codex-attach extra to test the socket transport")
+        from room_context_bridge.ws_rpc_client import WebSocketJsonRpcClient
+
+        if not Path(exe).is_file():
+            self.fail("ROOM_CONTEXT_TEST_CODEX_EXE is not a file")
+        provider = ThreadingHTTPServer(("127.0.0.1", 0), FakeProvider)
+        provider.payloads, provider.received = [], threading.Event()
+        self.addCleanup(provider.server_close)
+        self.addCleanup(provider.shutdown)
+        threading.Thread(target=provider.serve_forever, daemon=True).start()
+        with tempfile.TemporaryDirectory(prefix="rcb-socket-", ignore_cleanup_errors=True) as directory:
+            root = Path(directory)
+            sock_path = root / "ipc" / "server.sock"
+            if len(str(sock_path).encode("utf-8")) >= 100:
+                self.skipTest("temporary AF_UNIX path is too long")
+            home = root / "codex"
+            home.mkdir()
+            (home / "config.toml").write_text(
+                'model = "synthetic"\nmodel_provider = "synthetic"\n'
+                '[model_providers.synthetic]\nname = "Synthetic"\n'
+                f'base_url = "http://127.0.0.1:{provider.server_port}/v1"\n'
+                'wire_api = "responses"\n', encoding="utf-8")
+            env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH", "PATHEXT", "COMSPEC")
+                   if key in os.environ}
+            env.update({"CODEX_HOME": str(home), "HOME": str(root), "USERPROFILE": str(root),
+                        "APPDATA": str(root), "LOCALAPPDATA": str(root), "TEMP": str(root), "TMP": str(root),
+                        "OPENAI_API_KEY": "synthetic-local-key", "HTTP_PROXY": "http://127.0.0.1:1",
+                        "HTTPS_PROXY": "http://127.0.0.1:1", "ALL_PROXY": "http://127.0.0.1:1",
+                        "NO_PROXY": "127.0.0.1,localhost"})
+            flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+            processes, clients = [], []
+
+            async def spawn(*args, pipes=False):
+                process = await asyncio.create_subprocess_exec(
+                    exe, *args, cwd=str(root), env=env,
+                    stdin=asyncio.subprocess.PIPE if pipes else asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE if pipes else asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL, creationflags=flags)
+                processes.append(process)
+                return process
+
+            try:
+                server = await spawn("app-server", "--listen", "unix://" + sock_path.as_posix())
+                deadline = asyncio.get_running_loop().time() + 15
+                while True:
+                    if server.returncode is not None:
+                        self.fail("isolated socket server exited before becoming ready")
+                    if sock_path.exists():
+                        break
+                    if asyncio.get_running_loop().time() >= deadline:
+                        self.fail("isolated socket server did not become ready")
+                    await asyncio.sleep(0.05)
+                for name in ("synthetic-a", "synthetic-b"):
+                    proxy = await spawn("app-server", "proxy", "--sock", str(sock_path), pipes=True)
+                    client = WebSocketJsonRpcClient(proxy.stdout, proxy.stdin, deadline_s=20)
+                    clients.append(client)
+                    await client.initialize({"name": name, "version": "0.1"})
+                first, second = clients
+                started = await first.request("thread/start", {"model": "synthetic", "ephemeral": True})
+                self.assertNotIn("error", started)
+                thread_id = started["result"]["thread"]["id"]
+                self.assertTrue(started["result"]["thread"]["ephemeral"])
+                loaded = await second.request("thread/loaded/list", {})
+                self.assertIn(thread_id, loaded["result"]["data"])
+                store = StateStore(root / "state.sqlite3")
+                states, frames, stop = iter(synthetic_states(2)), {}, asyncio.Event()
+
+                def refresh():
+                    store.record(next(states), queue_synthetic_camera=True, simulated_phone=True)
+                    process_synthetic_camera_events(store, on_phone_image=frames.__setitem__)
+                    return '{"available":true}'
+
+                def lookup(_store, event_id):
+                    note = {"available": True, "event_id": event_id, "kind": "synthetic_prepared_frame",
+                            "physical_camera": False, "clock_relation": "unknown"}
+                    return [TextContent(type="text", text=json.dumps(note)),
+                            ImageContent(type="image", mime_type="image/jpeg",
+                                         data=base64.b64encode(frames[event_id]).decode("ascii"))]
+
+                async def inject(*args, **kwargs):
+                    result = await inject_room_update(*args, **kwargs, frame_lookup=lookup)
+                    if result.get("event_id") == 2:
+                        stop.set()
+                    return result
+
+                result = await asyncio.wait_for(run_injection_loop(
+                    rpc=second, store=store, thread_id=thread_id, stop_event=stop,
+                    interval=0.01, sync_refresh=refresh, include_image=True, inject_fn=inject), 20)
+                self.assertEqual(result, {"state": "stopped", "cycles": 2})
+                self.assertIn(2, frames)
+                read = await first.request("thread/read", {"threadId": thread_id})
+                self.assertEqual(read["result"]["thread"]["id"], thread_id)
+                turn = await first.request("turn/start", {"threadId": thread_id, "input": [
+                    {"type": "text", "text": "Read the synthetic room context.", "text_elements": []}]})
+                self.assertNotIn("error", turn, "synthetic turn/start rejected")
+                self.assertTrue(await asyncio.to_thread(provider.received.wait, 15), "fake provider not reached")
+                items = provider.payloads[-1].get("input", [])
+                outputs = [item.get("output") for item in items if isinstance(item, dict)
+                           and item.get("type") == "function_call_output"
+                           and item.get("name") == "room_context_bridge"]
+                self.assertEqual(len(outputs), 2)
+                self.assertIn("[ROOM_GRID]", outputs[0][0]["text"])
+                self.assertIn("event=2", outputs[1][0]["text"])
+                image_url = next(part["image_url"] for part in outputs[1] if part.get("type") == "input_image")
+                self.assertEqual(base64.b64decode(image_url.split(",", 1)[1]), frames[2])
+            finally:
+                for client in clients:
+                    await client.close()
+                for process in reversed(processes):
+                    if process.stdin is not None:
+                        process.stdin.close()
+                    if process.returncode is None:
+                        try:
+                            process.terminate()
+                        except ProcessLookupError:
+                            pass
+                    try:
+                        await asyncio.wait_for(process.wait(), 5)
+                    except TimeoutError:
+                        try:
+                            process.kill()
+                        except ProcessLookupError:
+                            pass
+                        await process.wait()
+                # Windows can release child-owned directory handles after process exit.
+                await asyncio.sleep(0.2)
+        for _ in range(20):
+            if not root.exists():
+                break
+            for path in (home, sock_path.parent, root):
+                try:
+                    path.rmdir()
+                except OSError:
+                    pass
+            if root.exists():
+                await asyncio.sleep(0.25)
+        self.assertFalse(root.exists(), "synthetic socket scratch cleanup failed")
+
     async def test_synthetic_thread_injection(self):
         exe = os.environ.get("ROOM_CONTEXT_TEST_CODEX_EXE")
         if not exe:

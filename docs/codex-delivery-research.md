@@ -91,3 +91,19 @@ to an already open Desktop chat. It does not inspect the server's internal
 history. The opt-in loop is supplied a connection and source by its caller; it
 does not discover an endpoint or attach to the existing chat. Its handling of an
 unknown acknowledgement cannot guarantee deduplication after a process restart.
+
+A separate two-client socket smoke initially failed because this Python build
+does not expose `socket.AF_UNIX`; a later attempt timed out after sending raw
+JSON lines through the proxy. The [pinned proxy source](https://github.com/openai/codex/blob/rust-v0.174.0-alpha.17/codex-rs/cli/src/app_server_proxy.rs)
+relays raw bytes, while the [socket acceptor](https://github.com/openai/codex/blob/rust-v0.174.0-alpha.17/codex-rs/app-server-transport/src/transport/unix_socket.rs)
+expects WebSocket framing. With a Sans-I/O WebSocket adapter, the local test
+passed: two proxies connected to one separately started server, the second
+injected synthetic map and movement/JPEG into the first client's ephemeral
+thread, and a later synthetic turn reached the loopback fake provider with those
+data. Cleanup initially failed because Windows still held temporary directory
+handles; the corrected test retries removal of empty scratch directories.
+
+This is not attachment to the existing Desktop session. The `websockets` 17.4
+wheel was checked against PyPI's SHA-256 and installed only into a separate
+scratch directory for development. It is an optional dependency, not yet
+installed in the program's existing environment.

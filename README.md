@@ -262,6 +262,13 @@ must reconcile an uncertain result before restarting to avoid possible repeats.
 The supplied refresh callback must update the same store; the
 `refresh_default_store` helper checks this for the configured source. Stop
 waits for an in-flight synchronous refresh, so a stuck refresh delays stopping.
+For a caller that supplies streams from a Codex socket proxy, the optional
+`codex-attach` extra installs the WebSocket protocol dependency. The adapter
+does not discover or connect to a Desktop session by itself.
+
+```powershell
+& .\.venv\Scripts\python.exe -m pip install ".[codex-attach]"
+```
 For `simulated_phone`, MCP refresh retains up to four prepared synthetic JPEGs
 in its own process memory, each limited to 1 MiB. The explicit
 `get_simulated_phone_frame(event_id)` tool returns the exact retained JPEG and
