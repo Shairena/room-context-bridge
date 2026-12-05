@@ -50,7 +50,8 @@ app-server smoke passed through its `_run` function, not CLI argument parsing.
 The launcher is not enabled or connected to a live chat. Preflight candidate
 `0feff19` passed 53/53 independent tests and checks configured source syntax
 before database creation; syntactic checks do not prove source connectivity or correct
-physical calibration. Installed `ee17153` and public `b3cef171` share
+physical calibration. Installed `f80d6e1` and public `fa3b825f` share tree
+`e9c6e69`. Installed `ee17153` and public `b3cef171` share
 tree `29ef4b9`. Map
 conversion and synthetic camera events are integrated and
 published; `docs/camera-representation-evaluation.md` records an initial
