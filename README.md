@@ -296,10 +296,11 @@ second to avoid a busy loop, and the in-memory frame limit is configurable from
 periodic captures when the worker checks it on the next cycle. An existing
 in-flight synthetic capture may finish. There is still no real stream, phone,
 local model description or connected real-photo archive.
-Setting `ROOM_CONTEXT_SIMULATED_STREAM_IMAGES=disabled` suppresses image blocks
-from these three tools, including explicit original retrieval, while text and
-synthetic capture remain available. This setting does not affect the other
-image tools or remove retained data. Unknown values also suppress image blocks.
+Setting `ROOM_CONTEXT_SIMULATED_STREAM_IMAGES=disabled` suppresses images from
+these three tools, the synthetic phone-frame and reconstruction tools, and
+the synthetic frame resources. Text and synthetic capture remain available.
+It does not affect the separate Home Assistant map-image tool or remove
+retained data. Unknown values also suppress these image blocks.
 
 The MCP resource `room-context://synthetic/document` provides a fresh text
 snapshot of retained generated-frame IDs and, when images are enabled, MCP
@@ -351,6 +352,27 @@ limit; reading the archive limit can fail independently. The periodic sampler's 
 must match the archive's explicit limit; change the archive limit separately
 while the sampler is stopped. Concurrent changes to the archive limit are not
 coordinated with a running sampler.
+When a synthetic archive is explicitly enabled, a simulated-phone movement
+event also binds a random frame ID in the same state transaction that marks
+the event ready. Its exact received synthetic PNG and prepared JPEG are then
+written to the archive, not reconstructed. Event retrieval checks that binding
+and archive availability; retained events expose a frame ID and image resources,
+and the prepared-frame tool can read the JPEG after restart. A missing binding,
+missing archive or eviction yields unavailable, not a substitute frame. Old
+events created without a binding do not gain one. Archive eviction removes
+the visible resource references; an inert binding ID may remain in the state
+database until the event is deleted. This association is not authentication,
+physical camera alignment or proof a model received anything.
+The two databases do not share a transaction: failure or interruption after
+the state commit can leave a ready event with an unavailable frame. The
+refresh result reports `frame_handoff_failed` for a caught archive failure;
+an abrupt process stop may prevent a report. Failure while committing the
+event/binding transaction can leave an event in `processing`; automatic
+recovery is not implemented. A JPEG passed through a custom
+synthetic capture callback is not archived in this PNG-only experiment and
+reports a handoff failure. Archive mode does not also retain JPEGs in the
+legacy event-image cache. With no archive enabled, no binding schema is
+created and the existing process-local event image cache remains in use.
 Stopping while an archive-backed start is still checking its limit cancels that
 pending start; a frame already returned by a concurrent read cannot be retracted.
 Eviction uses archive insertion order, not a proven physical capture order.

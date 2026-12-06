@@ -101,6 +101,19 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+The synthetic movement route connects events to the explicitly
+enabled frame archive. A random frame ID is committed with the ready event in
+the state database; the exact generated PNG and JPEG are subsequently stored
+in the separate bounded archive. Reads pair the event and ID in one state
+snapshot, then verify archive availability. Failure between commits leaves an
+explicitly unavailable frame, not a reconstructed substitute. Local synthetic
+checks covered restart, retention, disabled images and another database with
+the same event ID. Independent review passed 74/74 on `64d0ae3`, including a
+synthetic loopback/stdio restart probe; child `6712cf4` passed 2/2 and removed
+the duplicate legacy JPEG cache in archive mode. A state-schema failure leaves
+the event in processing, with no automatic recovery. Installation and
+publication are pending.
+
 The user chose small images and text descriptions, optionally text plus an
 image reference, instead of image contours. A synthetic path
 accepts a bounded untrusted caller-supplied description, associates it with a
@@ -307,7 +320,8 @@ device or model.
 
 ## Next
 
-Develop graphical setup, connect description generation to an appropriate
+Integrate the verified event-to-frame archive route, then develop graphical
+setup, connect description generation to an appropriate
 vision-capable model, and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport

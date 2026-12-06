@@ -202,18 +202,23 @@ class StateStore:
             return row["history_id"], RoomState.from_dict(json.loads(row["state_json"]))
 
     def finish_synthetic_camera_event(self, event_id: int, *, edges: str | None,
-                                      captured_at: datetime | None) -> None:
+                                      captured_at: datetime | None, frame_id: str | None = None) -> None:
         if edges is not None and (not isinstance(edges, str) or len(edges) > 1024
                                   or any(char not in ".#?\n" for char in edges)):
             raise ValueError("invalid synthetic edge grid")
         if (edges is None) != (captured_at is None):
             raise ValueError("camera result needs both edges and capture time")
+        if frame_id is not None and (not isinstance(frame_id, str) or len(frame_id) != 32
+                                     or any(c not in "0123456789abcdef" for c in frame_id)):
+            raise ValueError("invalid_synthetic_frame_binding")
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute("SELECT status FROM synthetic_camera_events WHERE history_id=?", (event_id,)).fetchone()
             if row is None or row["status"] not in {"processing", "processing_phone"}:
                 raise ValueError("camera event is not processing")
             suffix = "_phone" if row["status"] == "processing_phone" else ""
+            if frame_id is not None and (suffix != "_phone" or captured_at is None):
+                raise ValueError("invalid_synthetic_frame_binding")
             cursor = connection.execute(
                 "UPDATE synthetic_camera_events SET status=?, captured_at=?, edges=? "
                 "WHERE history_id=? AND status=?",
@@ -222,6 +227,14 @@ class StateStore:
             )
             if cursor.rowcount != 1:
                 raise ValueError("camera event is not processing")
+            if frame_id is not None:
+                connection.execute("CREATE TABLE IF NOT EXISTS synthetic_phone_frame_bindings "
+                                   "(history_id INTEGER PRIMARY KEY, captured_at TEXT NOT NULL, frame_id TEXT NOT NULL)")
+                connection.execute("CREATE TRIGGER IF NOT EXISTS synthetic_phone_frame_binding_cleanup "
+                                   "AFTER DELETE ON synthetic_camera_events BEGIN DELETE FROM "
+                                   "synthetic_phone_frame_bindings WHERE history_id=OLD.history_id; END")
+                connection.execute("INSERT INTO synthetic_phone_frame_bindings (history_id, captured_at, frame_id) "
+                                   "VALUES (?, ?, ?)", (event_id, _timestamp(captured_at), frame_id))
 
     def next_synthetic_camera_event(self, session_id: str, *, is_new_session: bool, current_state: RoomState) -> dict | None:
         self.validate_session_id(session_id)
@@ -270,10 +283,12 @@ class StateStore:
             ).fetchone()
             return row["count"]
 
-    def synthetic_camera_event(self, event_id: int) -> dict | None:
+    def synthetic_camera_event(self, event_id: int, *, include_frame_binding: bool = False) -> dict | None:
         if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id <= 0:
             raise ValueError("event_id must be a positive integer")
         with self._connection() as connection:
+            if include_frame_binding:
+                connection.execute("BEGIN")
             exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_events'").fetchone()
             if not exists:
                 return None
@@ -286,6 +301,13 @@ class StateStore:
                 return None
             event = dict(row)
             event["status"], event["camera_source"] = _camera_status(event["status"])
+            if include_frame_binding:
+                binding_exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                                    "AND name='synthetic_phone_frame_bindings'").fetchone()
+                binding = (connection.execute("SELECT frame_id FROM synthetic_phone_frame_bindings "
+                                              "WHERE history_id=? AND captured_at=?", (event_id, event["captured_at"])).fetchone()
+                           if binding_exists and event["status"] == "ready" and event["camera_source"] == "simulated_phone" else None)
+                event["_frame_id"] = binding["frame_id"] if binding is not None else None
             state = RoomState.from_dict(json.loads(event.pop("state_json")))
             current = connection.execute("SELECT state_json FROM current_state WHERE singleton = 1").fetchone()
             current_state = RoomState.from_dict(json.loads(current["state_json"])) if current else None

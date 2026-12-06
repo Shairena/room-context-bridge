@@ -93,19 +93,43 @@ def get_movement_history(since: str | None = None, limit: int = 50) -> str:
     )
 
 
+def _retained_event_frame(event: dict) -> SimulatedFrame | None:
+    if not _simulated_stream.archive_enabled:
+        return None
+    frame_id = event.get("_frame_id")
+    return _simulated_stream.get(frame_id) if frame_id is not None else None
+
+
 @mcp.tool()
 def get_synthetic_camera_event(event_id: int) -> str:
-    """Return one stored synthetic edge event; this does not capture an image."""
+    """Return synthetic event metadata; this does not capture an image."""
     store = _store()
-    camera = store.synthetic_camera_event(event_id) if store else None
+    camera = store.synthetic_camera_event(event_id, include_frame_binding=_simulated_stream.archive_enabled) if store else None
     if camera is not None:
         camera = {key: value for key, value in camera.items() if key != "edges"}
+        if camera["camera_source"] == "simulated_phone" and _simulated_stream.archive_enabled:
+            try:
+                frame = _retained_event_frame(camera)
+            except (OSError, sqlite3.Error, ValueError, VacuumSourceError):
+                frame = None
+            camera["archived_frame"] = "retained" if frame is not None else "unavailable"
+            if frame is not None:
+                camera["frame_id"] = frame.frame_id
+                camera["frame_received_at"] = frame.received_at
+                camera["description"] = frame.description
+                camera["description_trust"] = "untrusted_caller_claim"
+                if os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") == "enabled":
+                    camera["preview_resource"] = "room-context://synthetic/preview/" + frame.frame_id
+                    camera["original_resource"] = "room-context://synthetic/frame/" + frame.frame_id
+        camera.pop("_frame_id", None)
     return json.dumps({"available": camera is not None, "event": camera}, separators=(",", ":"))
 
 
 @mcp.tool(structured_output=False)
 def get_synthetic_camera_reconstruction(event_id: int, *, prepared_jpeg: bool = False) -> list[TextContent | ImageContent]:
     """Render a new synthetic image, optionally prepared as JPEG, never a saved frame."""
+    if os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled":
+        return [TextContent(type="text", text='{"available":false,"reason":"image_delivery_disabled"}')]
     from .synthetic_camera import render_simulated_phone_frame, render_synthetic_frame
 
     store = _store()
@@ -136,23 +160,40 @@ def get_synthetic_camera_reconstruction(event_id: int, *, prepared_jpeg: bool = 
 @mcp.tool(structured_output=False)
 def get_simulated_phone_frame(event_id: int) -> list[TextContent | ImageContent]:
     """Return a retained synthetic JPEG, never a reconstructed or physical image."""
+    if os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled":
+        return [TextContent(type="text", text='{"available":false,"reason":"image_delivery_disabled"}')]
     if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id < 1:
         return [TextContent(type="text", text='{"available":false,"reason":"synthetic_event_unavailable"}')]
     store = _store()
-    event = store.synthetic_camera_event(event_id) if store else None
+    event = store.synthetic_camera_event(event_id, include_frame_binding=_simulated_stream.archive_enabled) if store else None
     if not event or event["status"] != "ready" or event["camera_source"] != "simulated_phone":
         return [TextContent(type="text", text='{"available":false,"reason":"synthetic_event_unavailable"}')]
-    key = (str(store.path.resolve()), event_id, event["captured_at"])
-    with _frames_lock:
-        data = _simulated_frames.get(key)
+    frame = None
+    if _simulated_stream.archive_enabled:
+        try:
+            frame = _retained_event_frame(event)
+        except (OSError, sqlite3.Error, ValueError, VacuumSourceError):
+            frame = None
+        data = frame.preview_jpeg if frame else None
+    else:
+        key = (str(store.path.resolve()), event_id, event["captured_at"])
+        with _frames_lock:
+            data = _simulated_frames.get(key)
     if data is None:
         return [TextContent(type="text", text='{"available":false,"reason":"synthetic_frame_not_retained"}')]
-    note = json.dumps({"available": True, "event_id": event_id, "kind": "synthetic_prepared_frame",
+    note = {"available": True, "event_id": event_id, "kind": "synthetic_prepared_frame",
                        "physical_camera": False, "phone_position": "unknown",
                        "physical_frame_match": "unknown", "captured_at": event["captured_at"],
                        "capture_clock": event["capture_clock"], "clock_relation": event["clock_relation"],
-                       "frame_key_vs_current": event["frame_key_vs_current"]}, separators=(",", ":"))
-    return [TextContent(type="text", text=note), Image(data=data, format="jpeg").to_image_content()]
+                       "frame_key_vs_current": event["frame_key_vs_current"]}
+    if frame is not None:
+        note.update(frame_id=frame.frame_id, description=frame.description,
+                    description_trust="untrusted_caller_claim",
+                    frame_received_at=frame.received_at,
+                    preview_resource="room-context://synthetic/preview/" + frame.frame_id,
+                    original_resource="room-context://synthetic/frame/" + frame.frame_id)
+    return [TextContent(type="text", text=json.dumps(note, separators=(",", ":"))),
+            Image(data=data, format="jpeg").to_image_content()]
 
 
 def _simulated_stream_result(frame: SimulatedFrame | None, *, include_image: bool,
@@ -421,8 +462,15 @@ def refresh_vacuum_state() -> str:
                     while len(_simulated_frames) > _MAX_SIMULATED_FRAMES:
                         _simulated_frames.popitem(last=False)
 
+            def archive_frame(event_id: int, frame_id: str, original: bytes, content_type: str,
+                              preview: bytes, captured_at: datetime) -> None:
+                if content_type != "image/png":
+                    raise ValueError("synthetic_archive_requires_png")
+                _simulated_stream.retain_generated_frame(original, preview, frame_id=frame_id)
+
             result["synthetic_camera"] = process_synthetic_camera_events(
-                store, on_phone_image=retain_frame if camera_source == "simulated_phone" else None)
+                store, on_phone_image=retain_frame if camera_source == "simulated_phone" and not _simulated_stream.archive_enabled else None,
+                on_phone_frame=archive_frame if camera_source == "simulated_phone" and _simulated_stream.archive_enabled else None)
         except (OSError, sqlite3.Error, ValueError):
             result["synthetic_camera"] = {"status": "worker_failed"}
     return json.dumps(result)

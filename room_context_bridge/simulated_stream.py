@@ -65,26 +65,38 @@ class SimulatedStream:
 
             self._sequence += 1
             original = render_simulated_phone_frame(self._sequence)
-            received_at, received_monotonic = datetime.now(timezone.utc).isoformat(), time.monotonic()
-            edges, preview = prepare_phone_image(original, "image/png", include_edges=False)
-            frame = SimulatedFrame(secrets.token_hex(16), received_at, received_monotonic, original, preview, edges)
-            with self._lock:
-                if frame.frame_id in self._frames:
-                    raise RuntimeError("simulated_frame_id_collision")
-            if self._archive is not None:
-                self._archive.add(frame)
-                with self._lock:
-                    self._receipt_clocks[frame.frame_id] = (frame.received_at, received_monotonic)
-                    while len(self._receipt_clocks) > self._capacity:
-                        self._receipt_clocks.popitem(last=False)
-            else:
-                with self._lock:
-                    self._frames[frame.frame_id] = frame
-                    while len(self._frames) > self._capacity:
-                        self._frames.popitem(last=False)
-            return frame
+            _, preview = prepare_phone_image(original, "image/png", include_edges=False)
+            return self.retain_generated_frame(original, preview)
         finally:
             self._capture_lock.release()
+
+    @property
+    def archive_enabled(self) -> bool:
+        return self._archive is not None
+
+    def retain_generated_frame(self, original_png: bytes, preview_jpeg: bytes, *, frame_id: str | None = None) -> SimulatedFrame:
+        """Retain the supplied synthetic bytes, without generating a replacement."""
+        if frame_id is not None and (not isinstance(frame_id, str) or len(frame_id) != 32
+                                     or any(c not in "0123456789abcdef" for c in frame_id)):
+            raise ValueError("invalid_synthetic_frame_id")
+        received_at, received_monotonic = datetime.now(timezone.utc).isoformat(), time.monotonic()
+        frame = SimulatedFrame(frame_id or secrets.token_hex(16), received_at, received_monotonic,
+                               original_png, preview_jpeg, "")
+        with self._lock:
+            if frame.frame_id in self._frames:
+                raise RuntimeError("simulated_frame_id_collision")
+        if self._archive is not None:
+            self._archive.add(frame)
+            with self._lock:
+                self._receipt_clocks[frame.frame_id] = (frame.received_at, received_monotonic)
+                while len(self._receipt_clocks) > self._capacity:
+                    self._receipt_clocks.popitem(last=False)
+        else:
+            with self._lock:
+                self._frames[frame.frame_id] = frame
+                while len(self._frames) > self._capacity:
+                    self._frames.popitem(last=False)
+        return frame
 
     def latest(self) -> SimulatedFrame | None:
         if self._archive is not None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
+import secrets
 
 from .home_assistant import validate_still_image
 from .models import RoomState
@@ -81,12 +82,14 @@ def _edge_text_from_image(image) -> str:
 
 
 def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthetic_frame,
-                                    capture_phone=None, on_phone_image=None, phone_exchange=None) -> dict:
+                                    capture_phone=None, on_phone_image=None, phone_exchange=None,
+                                    on_phone_frame=None) -> dict:
     """Process a bounded batch; failures remain visible in the event record."""
     if capture_phone is not None and phone_exchange is not None:
         raise ValueError("choose_one_simulated_phone_source")
     ready = failed = 0
     image_handoff_failed = []
+    frame_handoff_failed = []
     for _ in range(MAX_EVENTS_PER_REFRESH):
         event = store.claim_synthetic_camera_event()
         if event is None:
@@ -121,15 +124,24 @@ def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthe
             store.finish_synthetic_camera_event(event_id, edges=None, captured_at=None)
             failed += 1
         else:
-            store.finish_synthetic_camera_event(event_id, edges=edges, captured_at=captured_at)
+            frame_id = secrets.token_hex(16) if is_phone and on_phone_frame is not None else None
+            store.finish_synthetic_camera_event(event_id, edges=edges, captured_at=captured_at, frame_id=frame_id)
             ready += 1
             if is_phone and on_phone_image is not None:
                 try:
                     on_phone_image(event_id, jpeg)
                 except Exception:
                     image_handoff_failed.append(event_id)
+            if is_phone and on_phone_frame is not None:
+                try:
+                    on_phone_frame(event_id, frame_id, frame, content_type, jpeg, captured_at)
+                except Exception:
+                    frame_handoff_failed.append(event_id)
     result = {"ready": ready, "failed": failed, "remaining": store.pending_synthetic_camera_events()}
     if on_phone_image is not None:
         result["image_handoff_failed"] = len(image_handoff_failed)
         result["image_handoff_failed_ids"] = image_handoff_failed
+    if on_phone_frame is not None:
+        result["frame_handoff_failed"] = len(frame_handoff_failed)
+        result["frame_handoff_failed_ids"] = frame_handoff_failed
     return result

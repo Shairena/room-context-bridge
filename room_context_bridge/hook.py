@@ -47,7 +47,7 @@ def prepare_hook_output(
         if status == "ready":
             camera_text = (f"[SYNTHETIC_CAMERA] {position}; event={camera['history_id']}; "
                            f"generated_at={camera['captured_at']} local_wall; order/view/physical frame unknown; "
-                           "image availability is not guaranteed")
+                           "image availability is not guaranteed; check get_synthetic_camera_event")
         elif status in {"pending", "processing"} and camera["later_exists"]:
             camera_text = (f"[SYNTHETIC_CAMERA] event={camera['history_id']} status={status}; "
                            f"frame_key_vs_current={camera['frame_key_vs_current']}; physical frame unknown; deferred event available via get_synthetic_camera_event")
