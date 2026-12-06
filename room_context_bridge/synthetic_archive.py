@@ -1,0 +1,197 @@
+"""Explicit, separate SQLite archive for generated frames, never a camera source."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Iterator
+
+from .home_assistant import MAX_IMAGE_BYTES, validate_still_image
+from .simulated_stream import SimulatedFrame
+
+
+_APPLICATION_ID = 0x52434246
+_VERSION = 1
+_MAX_PREVIEW_BYTES = 1024 * 1024
+_COLUMNS = ("sequence", "frame_id", "received_at", "original_png", "preview_jpeg", "edges")
+
+
+def _validate_limit(limit: int) -> None:
+    if type(limit) is not int or not 1 <= limit <= 16:
+        raise ValueError("invalid_synthetic_archive_limit")
+
+
+def _validate_frame_id(frame_id: str) -> None:
+    if (not isinstance(frame_id, str) or len(frame_id) != 32
+            or any(char not in "0123456789abcdef" for char in frame_id)):
+        raise ValueError("invalid_synthetic_frame_id")
+
+
+def _validate_receipt_time(value: str) -> None:
+    try:
+        if not isinstance(value, str) or len(value) > 64:
+            raise ValueError
+        received = datetime.fromisoformat(value)
+        if received.tzinfo is None or received.utcoffset() is None:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError("invalid_synthetic_receipt_time") from None
+
+
+def _validate_edges(edges: str) -> None:
+    if (not isinstance(edges, str) or len(edges) > 1024
+            or any(char not in ".#?\n" for char in edges)):
+        raise ValueError("invalid_synthetic_edges")
+
+
+@dataclass(frozen=True)
+class ArchivedFrame:
+    frame_id: str
+    received_at: str
+    original_png: bytes
+    preview_jpeg: bytes
+    edges: str
+
+
+class SyntheticFrameArchive:
+    """Use a dedicated database only; source labels are not provenance proof."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path).resolve()
+        self._uri = self.path.as_uri()
+        with self._connection(read_only=True) as db:
+            columns = tuple(row[1] for row in db.execute("PRAGMA table_info(frames)"))
+            if columns != _COLUMNS:
+                raise ValueError("invalid_synthetic_archive")
+            config = db.execute("SELECT frame_limit FROM settings WHERE singleton = 1").fetchone()
+            if config is None:
+                raise ValueError("invalid_synthetic_archive")
+            _validate_limit(config[0])
+
+    @classmethod
+    def create(cls, path: str | Path, *, frame_limit: int) -> SyntheticFrameArchive:
+        """Create only a new file in an existing, caller-owned directory."""
+        _validate_limit(frame_limit)
+        target = Path(path).absolute()
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        fd = os.open(target, flags, 0o600)
+        os.close(fd)
+        db = sqlite3.connect(target)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
+            db.execute(f"PRAGMA user_version = {_VERSION}")
+            db.execute("CREATE TABLE settings (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), frame_limit INTEGER NOT NULL)")
+            db.execute("CREATE TABLE frames (sequence INTEGER PRIMARY KEY AUTOINCREMENT, frame_id TEXT NOT NULL UNIQUE, "
+                       "received_at TEXT NOT NULL, original_png BLOB NOT NULL, preview_jpeg BLOB NOT NULL, edges TEXT NOT NULL)")
+            db.execute("INSERT INTO settings (singleton, frame_limit) VALUES (1, ?)", (frame_limit,))
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+        return cls(target)
+
+    @contextmanager
+    def _connection(self, *, read_only: bool = False) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self._uri + ("?mode=ro" if read_only else "?mode=rw"), uri=True, timeout=5)
+        try:
+            if (db.execute("PRAGMA application_id").fetchone()[0] != _APPLICATION_ID
+                    or db.execute("PRAGMA user_version").fetchone()[0] != _VERSION):
+                raise ValueError("invalid_synthetic_archive")
+            if not read_only:
+                db.execute("PRAGMA secure_delete = ON")
+            yield db
+            if not read_only:
+                db.commit()
+        except Exception:
+            if not read_only:
+                db.rollback()
+            raise
+        finally:
+            db.close()
+
+    @staticmethod
+    def _prune(db: sqlite3.Connection) -> None:
+        setting = db.execute("SELECT frame_limit FROM settings WHERE singleton = 1").fetchone()
+        if setting is None:
+            raise ValueError("invalid_synthetic_archive")
+        _validate_limit(setting[0])
+        db.execute("DELETE FROM frames WHERE sequence IN (SELECT sequence FROM frames "
+                   "ORDER BY sequence DESC LIMIT -1 OFFSET (SELECT frame_limit FROM settings WHERE singleton = 1))")
+
+    def set_limit(self, frame_limit: int) -> None:
+        _validate_limit(frame_limit)
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("UPDATE settings SET frame_limit = ? WHERE singleton = 1", (frame_limit,)).rowcount != 1:
+                raise ValueError("invalid_synthetic_archive")
+            self._prune(db)
+
+    def get_limit(self) -> int:
+        with self._connection(read_only=True) as db:
+            setting = db.execute("SELECT frame_limit FROM settings WHERE singleton = 1").fetchone()
+        if setting is None:
+            raise ValueError("invalid_synthetic_archive")
+        _validate_limit(setting[0])
+        return setting[0]
+
+    def add(self, frame: SimulatedFrame) -> None:
+        if not isinstance(frame, SimulatedFrame):
+            raise ValueError("invalid_synthetic_frame")
+        _validate_frame_id(frame.frame_id)
+        _validate_receipt_time(frame.received_at)
+        _validate_edges(frame.edges)
+        validate_still_image(frame.original_png, "image/png", max_bytes=MAX_IMAGE_BYTES)
+        validate_still_image(frame.preview_jpeg, "image/jpeg", max_bytes=_MAX_PREVIEW_BYTES)
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO frames (frame_id, received_at, original_png, preview_jpeg, edges) "
+                       "VALUES (?, ?, ?, ?, ?)", (frame.frame_id, frame.received_at, frame.original_png,
+                                                   frame.preview_jpeg, frame.edges))
+            self._prune(db)
+
+    def catalog(self) -> list[dict]:
+        with self._connection(read_only=True) as db:
+            rows = db.execute("SELECT substr(frame_id, 1, 33), substr(received_at, 1, 65) "
+                              "FROM frames ORDER BY sequence DESC LIMIT 17").fetchall()
+        if len(rows) > 16:
+            raise ValueError("invalid_synthetic_archive")
+        for frame_id, received_at in rows:
+            _validate_frame_id(frame_id)
+            _validate_receipt_time(received_at)
+        return [{"frame_id": frame_id, "received_at": received_at, "source": "synthetic_generated",
+                 "capture_time": None, "position": None} for frame_id, received_at in rows]
+
+    def _read(self, frame_id: str | None) -> ArchivedFrame | None:
+        with self._connection(read_only=True) as db:
+            row = db.execute("SELECT substr(frame_id, 1, 33), substr(received_at, 1, 65), "
+                             "CASE WHEN length(original_png) BETWEEN 1 AND ? THEN original_png END, "
+                             "CASE WHEN length(preview_jpeg) BETWEEN 1 AND ? THEN preview_jpeg END, "
+                             "substr(edges, 1, 1025) FROM frames "
+                             "WHERE sequence = (SELECT sequence FROM frames WHERE (? IS NULL OR frame_id = ?) "
+                             "ORDER BY sequence DESC LIMIT 1)",
+                             (MAX_IMAGE_BYTES, _MAX_PREVIEW_BYTES, frame_id, frame_id)).fetchone()
+        if row is None:
+            return None
+        frame = ArchivedFrame(*row)
+        if frame.original_png is None or frame.preview_jpeg is None:
+            raise ValueError("invalid_synthetic_archive")
+        _validate_frame_id(frame.frame_id)
+        _validate_receipt_time(frame.received_at)
+        _validate_edges(frame.edges)
+        validate_still_image(frame.original_png, "image/png", max_bytes=MAX_IMAGE_BYTES)
+        validate_still_image(frame.preview_jpeg, "image/jpeg", max_bytes=_MAX_PREVIEW_BYTES)
+        return frame
+
+    def get(self, frame_id: str) -> ArchivedFrame | None:
+        _validate_frame_id(frame_id)
+        return self._read(frame_id)
+
+    def latest(self) -> ArchivedFrame | None:
+        return self._read(None)

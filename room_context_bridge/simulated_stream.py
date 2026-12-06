@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import secrets
+import sqlite3
 import threading
 import time
 from collections import OrderedDict
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 class SimulatedFrame:
     frame_id: str
     received_at: str
-    received_monotonic: float
+    received_monotonic: float | None
     original_png: bytes
     preview_jpeg: bytes
     edges: str
@@ -24,16 +25,23 @@ class SimulatedFrame:
 class SimulatedStream:
     """Generated PNG and prepared JPEG are retained separately in process memory."""
 
-    def __init__(self, *, capacity: int = 4):
+    def __init__(self, *, capacity: int = 4, archive=None):
         if type(capacity) is not int or not 1 <= capacity <= 16:
             raise ValueError("invalid_simulated_stream_capacity")
+        if archive is not None:
+            from .synthetic_archive import SyntheticFrameArchive
+            if not isinstance(archive, SyntheticFrameArchive):
+                raise ValueError("invalid_synthetic_archive")
         self._capacity = capacity
+        self._archive = archive
         self._frames: OrderedDict[str, SimulatedFrame] = OrderedDict()
+        self._receipt_clocks: OrderedDict[str, tuple[str, float]] = OrderedDict()
         self._lock = threading.Lock()
         self._capture_lock = threading.Lock()
         self._sequence = 0
         self._sampler_lock = threading.Lock()
         self._stop = threading.Event()
+        self._stop_generation = 0
         self._worker: threading.Thread | None = None
         self._sampler_state = "stopped"
         self._sampler_error: str | None = None
@@ -56,20 +64,41 @@ class SimulatedStream:
             with self._lock:
                 if frame.frame_id in self._frames:
                     raise RuntimeError("simulated_frame_id_collision")
-                self._frames[frame.frame_id] = frame
-                while len(self._frames) > self._capacity:
-                    self._frames.popitem(last=False)
+            if self._archive is not None:
+                self._archive.add(frame)
+                with self._lock:
+                    self._receipt_clocks[frame.frame_id] = (frame.received_at, received_monotonic)
+                    while len(self._receipt_clocks) > self._capacity:
+                        self._receipt_clocks.popitem(last=False)
+            else:
+                with self._lock:
+                    self._frames[frame.frame_id] = frame
+                    while len(self._frames) > self._capacity:
+                        self._frames.popitem(last=False)
             return frame
         finally:
             self._capture_lock.release()
 
     def latest(self) -> SimulatedFrame | None:
+        if self._archive is not None:
+            return self._archived(self._archive.latest())
         with self._lock:
             return next(reversed(self._frames.values()), None)
 
     def get(self, frame_id: str) -> SimulatedFrame | None:
+        if self._archive is not None:
+            return self._archived(self._archive.get(frame_id))
         with self._lock:
             return self._frames.get(frame_id)
+
+    def _archived(self, frame) -> SimulatedFrame | None:
+        if frame is None:
+            return None
+        with self._lock:
+            receipt = self._receipt_clocks.get(frame.frame_id)
+        monotonic = receipt[1] if receipt is not None and receipt[0] == frame.received_at else None
+        return SimulatedFrame(frame.frame_id, frame.received_at, monotonic, frame.original_png,
+                              frame.preview_jpeg, frame.edges)
 
     def start_periodic(self, interval: float = 30, capacity: int = 4, *, enabled=lambda: True) -> dict:
         if (isinstance(interval, bool) or not isinstance(interval, (int, float))
@@ -80,6 +109,15 @@ class SimulatedStream:
         with self._sampler_lock:
             if self._worker is not None and self._worker.is_alive():
                 return {**self._status_locked(), "reason": "already_running"}
+            generation = self._stop_generation
+        archive_limit = self._archive.get_limit() if self._archive is not None else None
+        with self._sampler_lock:
+            if generation != self._stop_generation:
+                return {**self._status_locked(), "reason": "start_cancelled"}
+            if self._worker is not None and self._worker.is_alive():
+                return {**self._status_locked(), "reason": "already_running"}
+            if archive_limit is not None and archive_limit != capacity:
+                raise ValueError("synthetic_archive_limit_mismatch")
             self._stop = threading.Event()
             self._sampler_state, self._sampler_error = "running", None
             self._interval = interval
@@ -96,6 +134,8 @@ class SimulatedStream:
                     self._capacity = capacity
                     while len(self._frames) > capacity:
                         self._frames.popitem(last=False)
+                    while len(self._receipt_clocks) > capacity:
+                        self._receipt_clocks.popitem(last=False)
             return self._status_locked()
 
     def _sample(self, stop: threading.Event, interval: float, enabled) -> None:
@@ -107,6 +147,7 @@ class SimulatedStream:
                         self._skipped += 1
                     else:
                         self._captured += 1
+                del frame
                 if stop.wait(interval):
                     break
         except Exception:
@@ -121,15 +162,25 @@ class SimulatedStream:
         state = self._sampler_state
         if self._worker is not None and self._worker.is_alive() and state != "error":
             state = "stopping" if self._stop.is_set() or state == "stopped" else "running"
-        return {"state": state, "captured": self._captured, "skipped": self._skipped,
-                "error": self._sampler_error, "interval_seconds": self._interval,
-                "frame_limit": self._capacity}
+        result = {"state": state, "captured": self._captured, "skipped": self._skipped,
+                  "error": self._sampler_error, "interval_seconds": self._interval,
+                  "frame_limit": self._capacity}
+        if self._archive is not None:
+            result.update(frame_limit_scope="receipt_clock_cache", archive_frame_limit=None)
+        return result
 
     def periodic_status(self) -> dict:
         with self._sampler_lock:
-            return self._status_locked()
+            result = self._status_locked()
+        if self._archive is not None:
+            try:
+                result["archive_frame_limit"] = self._archive.get_limit()
+            except (OSError, sqlite3.Error, ValueError):
+                result["archive_limit_status"] = "unavailable"
+        return result
 
     def stop_periodic(self) -> dict:
         with self._sampler_lock:
+            self._stop_generation += 1
             self._stop.set()
             return self._status_locked()

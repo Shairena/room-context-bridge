@@ -99,6 +99,31 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An explicitly created, separate SQLite archive candidate stores generated
+frame bytes and preview bytes independently, with insertion, retention and
+catalog data in the same transactional database. Opaque frame IDs are not
+clickable links, and previously delivered catalog text can become stale. The
+archive can be explicitly passed to the synthetic stream by application code;
+normal MCP configuration does not enable it and no files are created on
+import. After recreating the stream object, frame age based on the previous
+process's monotonic clock is unknown. The archive is restricted by contract to
+synthetic inputs, and eviction uses insertion order rather than claiming real
+capture chronology. A review of `983f108` identified that old image bytes could
+remain in the stream's in-memory cache after archive eviction and that the
+status could report the memory limit as if it were the archive limit. A child
+candidate avoids caching image bytes when an archive is attached, separates
+the two status values, and cancels a pending start if stop arrives during an
+archive-limit read. Archive-backed MCP read failures return a generic
+unavailable result without image data; they do not fall back to old memory
+images. Independent review of `241cf2d` passed 21/21 and found that the sampler
+still held one frame object until its next wake or stop. A child releases that
+reference before waiting; `94403bd` passed the focused independent test and
+a separate probe confirmed the persisted PNG/JPEG remained readable. This does not claim
+that already returned data or interpreter/SQLite buffers are physically erased.
+Deletion is logical
+and does not prove physical erasure from journals, backups or storage media.
+Independent verification is pending.
+
 The goal is active again. Candidate `ad7d8f1` adds explicit start, stop and
 status for periodic synthetic frames with a configurable in-memory count and interval.
 It captures immediately, waits the interval after completion and skips busy
@@ -245,8 +270,9 @@ device or model.
 
 ## Next
 
-Continue the agreed camera and document flow with simulator-first tests,
-building on the installed synthetic periodic sampler.
+Integrate the independently verified synthetic archive and stream integration,
+then create an actual document-access path and a user-facing opt-in. Continue the
+agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality
 or local-only routing. Continue the bounded, explicit

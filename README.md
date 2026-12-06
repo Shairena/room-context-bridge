@@ -282,7 +282,7 @@ For a separate synthetic stream experiment, the MCP tools
 `get_simulated_stream_original` generate a new frame, read the latest one
 without generating, or retrieve its retained generated PNG by frame ID. They
 are enabled only when `ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`; no real
-camera or network is accessed. At most four frames are retained in process
+camera or network is accessed. By default four frames are retained in process
 memory, not on disk; restarting the server loses them. The generated PNG is
 not a phone original, and receipt age does not establish a physical capture
 time or pose. No visual captioning or real stream is implemented here.
@@ -297,11 +297,37 @@ second to avoid a busy loop, and the in-memory frame limit is configurable from
 `stopping` until it finishes. Changing the configured source stops further
 periodic captures when the worker checks it on the next cycle. An existing
 in-flight synthetic capture may finish. There is still no real stream, phone,
-local model description or persistent photo archive.
+local model description or connected persistent photo archive.
 Setting `ROOM_CONTEXT_SIMULATED_STREAM_IMAGES=disabled` suppresses image blocks
 from these three tools, including explicit original retrieval, while text and
 synthetic capture remain available. This setting does not affect the other
 image tools or remove retained data. Unknown values also suppress image blocks.
+
+`SyntheticFrameArchive` is a separate, explicitly created SQLite archive for
+generated frames. It stores original generated PNG and prepared JPEG bytes
+separately, and inserts and prunes old entries within one transaction. Its
+catalog is derived from the same database and uses opaque IDs, not clickable
+links. An application or test may explicitly pass this archive to a
+`SimulatedStream`; normal MCP configuration does not create or enable one.
+An archive-backed stream reads retained frames from the archive and can recover
+them after the stream object is recreated. The age based on a process-monotonic
+clock is unknown after recreation. In this mode the stream does not retain an
+extra in-memory copy of image bytes, only bounded receipt-clock metadata. The
+sampler status distinguishes its receipt-clock cache limit from the archive
+limit; reading the archive limit can fail independently. The periodic sampler's requested frame limit
+must match the archive's explicit limit; change the archive limit separately
+while the sampler is stopped. Concurrent changes to the archive limit are not
+coordinated with a running sampler.
+Stopping while an archive-backed start is still checking its limit cancels that
+pending start; a frame already returned by a concurrent read cannot be retracted.
+Eviction uses archive insertion order, not a proven physical capture order.
+Use only a dedicated caller-owned path; creation refuses an existing file.
+A catalog already sent to a chat may become stale after eviction. SQLite
+deletion is logical: even with `secure_delete`, journals, backups or storage
+hardware may retain copies. This is not a physical-erasure or confidentiality
+guarantee. The archive is not encrypted, and a synthetic source label is not
+authentication; it must not be used for real photographs without a separate
+privacy, permissions and transport review.
 
 The optional `on_phone_image` callback on the synthetic worker can hand the
 prepared JPEG to an in-process consumer. Handoff failures are returned with

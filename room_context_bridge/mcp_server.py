@@ -161,7 +161,8 @@ def _simulated_stream_result(frame: SimulatedFrame | None, *, include_image: boo
     note = json.dumps({"available": True, "frame_id": frame.frame_id, "source": "simulated_stream",
                        "physical_camera": False, "received_at": frame.received_at,
                        "capture_time": None, "position": None, "description": None,
-                       "seconds_since_receipt": max(0.0, round(time.monotonic() - frame.received_monotonic, 3)),
+                       "seconds_since_receipt": (max(0.0, round(time.monotonic() - frame.received_monotonic, 3))
+                                                 if frame.received_monotonic is not None else None),
                        "frame_kind": "generated_png_not_phone_original", "edges": frame.edges,
                        "image_included": include_image, "image_allowed": image_allowed,
                        "image_kind": "original" if original else "preview"},
@@ -178,7 +179,11 @@ def get_latest_simulated_stream_frame(include_image: bool = True) -> list[TextCo
     """Read the most recent synthetic frame without generating another one."""
     if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
         return [TextContent(type="text", text='{"available":false,"reason":"simulated_phone_not_enabled"}')]
-    return _simulated_stream_result(_simulated_stream.latest(), include_image=include_image)
+    try:
+        frame = _simulated_stream.latest()
+    except (OSError, sqlite3.Error, ValueError, VacuumSourceError):
+        return [TextContent(type="text", text='{"available":false,"reason":"simulated_stream_unavailable"}')]
+    return _simulated_stream_result(frame, include_image=include_image)
 
 
 @mcp.tool(structured_output=False)
@@ -188,8 +193,11 @@ def capture_simulated_stream_frame(include_image: bool = True) -> list[TextConte
         return [TextContent(type="text", text='{"available":false,"reason":"simulated_phone_not_enabled"}')]
     if type(include_image) is not bool:
         raise ValueError("invalid_image_option")
-    return _simulated_stream_result(_simulated_stream.capture(), include_image=include_image,
-                                    reason="simulated_stream_busy")
+    try:
+        frame = _simulated_stream.capture()
+    except (OSError, sqlite3.Error, ValueError, VacuumSourceError):
+        return [TextContent(type="text", text='{"available":false,"reason":"simulated_stream_unavailable"}')]
+    return _simulated_stream_result(frame, include_image=include_image, reason="simulated_stream_busy")
 
 
 @mcp.tool(structured_output=False)
@@ -199,7 +207,11 @@ def get_simulated_stream_original(frame_id: str, include_image: bool = True) -> 
         return [TextContent(type="text", text='{"available":false,"reason":"simulated_phone_not_enabled"}')]
     if not isinstance(frame_id, str) or len(frame_id) != 32 or any(c not in "0123456789abcdef" for c in frame_id):
         return [TextContent(type="text", text='{"available":false,"reason":"simulated_frame_unavailable"}')]
-    return _simulated_stream_result(_simulated_stream.get(frame_id), include_image=include_image, original=True,
+    try:
+        frame = _simulated_stream.get(frame_id)
+    except (OSError, sqlite3.Error, ValueError, VacuumSourceError):
+        return [TextContent(type="text", text='{"available":false,"reason":"simulated_stream_unavailable"}')]
+    return _simulated_stream_result(frame, include_image=include_image, original=True,
                                     reason="simulated_frame_unavailable")
 
 
@@ -208,9 +220,12 @@ def start_simulated_stream(interval_seconds: float = 30, frame_limit: int = 4) -
     """Explicitly start periodic synthetic frames; never start a phone camera."""
     if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
         return json.dumps({"state": "unavailable", "reason": "simulated_phone_not_enabled"})
-    result = _simulated_stream.start_periodic(
-        interval_seconds, frame_limit,
-        enabled=lambda: os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") == "simulated_phone")
+    try:
+        result = _simulated_stream.start_periodic(
+            interval_seconds, frame_limit,
+            enabled=lambda: os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") == "simulated_phone")
+    except (OSError, sqlite3.Error):
+        return json.dumps({"state": "unavailable", "reason": "simulated_stream_unavailable"})
     return json.dumps(result, separators=(",", ":"))
 
 
