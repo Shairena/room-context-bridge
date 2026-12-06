@@ -303,6 +303,21 @@ from these three tools, including explicit original retrieval, while text and
 synthetic capture remain available. This setting does not affect the other
 image tools or remove retained data. Unknown values also suppress image blocks.
 
+The MCP resource `room-context://synthetic/document` provides a fresh text
+snapshot of retained generated-frame IDs and, when images are enabled, MCP
+resource references to their generated PNGs. It requires the simulated phone
+source. Room state is excluded unless
+`ROOM_CONTEXT_SIMULATED_DOCUMENT_STATE=enabled` is explicitly set; that option
+reads the configured local state database, which may contain real room data
+even when the phone source is synthetic. State and frame catalog are read
+separately, not as a synchronized observation. No semantic descriptions are
+generated. These are MCP resources, not local file links: client support and
+refresh behavior vary. A client must re-read the document without serving a
+cached copy for current entries. Expired frame references fail when the server
+is contacted, but already returned or cached data cannot be revoked. Disabling
+images prevents subsequent resource reads, not an already in-flight read or a
+client's existing cache. The switch does not control unrelated image tools.
+
 `SyntheticFrameArchive` is a separate, explicitly created SQLite archive for
 generated frames. It stores original generated PNG and prepared JPEG bytes
 separately, and inserts and prunes old entries within one transaction. Its

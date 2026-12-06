@@ -91,6 +91,14 @@ class SimulatedStream:
         with self._lock:
             return self._frames.get(frame_id)
 
+    def catalog(self) -> list[dict]:
+        if self._archive is not None:
+            return self._archive.catalog()
+        with self._lock:
+            return [{"frame_id": frame.frame_id, "received_at": frame.received_at,
+                     "source": "synthetic_generated", "capture_time": None, "position": None}
+                    for frame in reversed(self._frames.values())]
+
     def _archived(self, frame) -> SimulatedFrame | None:
         if frame is None:
             return None
