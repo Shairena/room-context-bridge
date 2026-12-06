@@ -120,9 +120,9 @@ still held one frame object until its next wake or stop. A child releases that
 reference before waiting; `94403bd` passed the focused independent test and
 a separate probe confirmed the persisted PNG/JPEG remained readable. This does not claim
 that already returned data or interpreter/SQLite buffers are physically erased.
-Deletion is logical
-and does not prove physical erasure from journals, backups or storage media.
-Independent verification is pending.
+Deletion is logical and does not prove physical erasure from journals, backups
+or storage media. Installed `8bb0fbf` and public `1a0801c` share tree
+`973024f`; default MCP configuration still does not activate the archive.
 
 The goal is active again. Candidate `ad7d8f1` adds explicit start, stop and
 status for periodic synthetic frames with a configurable in-memory count and interval.
@@ -132,7 +132,7 @@ reports `stopping` until the worker ends. Independent verification passed
 13/13 tests and a synthetic thread probe. A capture error can briefly be
 reported while the worker is still exiting; a second start still checks that
 the worker is no longer alive. No thread remained after the probe. There is
-no physical camera, timer-enabled real stream or persistent archive. Installed
+no physical camera or timer-enabled real stream in that version. Installed
 `711b8a4` and public `fb5d058` share tree `1c460e6`.
 
 An MCP synthetic-stream candidate (`dfa94ba`) passed 27/27 independent tests
@@ -270,8 +270,8 @@ device or model.
 
 ## Next
 
-Integrate the independently verified synthetic archive and stream integration,
-then create an actual document-access path and a user-facing opt-in. Continue the
+Create an actual document-access path and a user-facing opt-in for the verified
+synthetic archive and stream integration. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality
