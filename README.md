@@ -285,7 +285,19 @@ are enabled only when `ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`; no real
 camera or network is accessed. At most four frames are retained in process
 memory, not on disk; restarting the server loses them. The generated PNG is
 not a phone original, and receipt age does not establish a physical capture
-time or pose. No timer, visual captioning or real stream is implemented here.
+time or pose. No visual captioning or real stream is implemented here.
+`start_simulated_stream` explicitly starts a periodic synthetic sampler;
+`stop_simulated_stream` requests stop, and `get_simulated_stream_status`
+reports `running`, `stopping`, `stopped` or a generic `error`. Nothing starts
+at import. The first frame is generated immediately, then each interval starts
+after the previous capture completes; busy captures are skipped, not queued.
+The requested interval defaults to 30 seconds, with a working minimum of 0.1
+second to avoid a busy loop, and the in-memory frame limit is configurable from
+1 to 16. Stopping cannot cancel a capture already running; status remains
+`stopping` until it finishes. Changing the configured source stops further
+periodic captures when the worker checks it on the next cycle. An existing
+in-flight synthetic capture may finish. There is still no real stream, phone,
+local model description or persistent photo archive.
 Setting `ROOM_CONTEXT_SIMULATED_STREAM_IMAGES=disabled` suppresses image blocks
 from these three tools, including explicit original retrieval, while text and
 synthetic capture remain available. This setting does not affect the other

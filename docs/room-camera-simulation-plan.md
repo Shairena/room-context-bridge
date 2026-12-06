@@ -99,11 +99,21 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+The goal is active again. Candidate `ad7d8f1` adds explicit start, stop and
+status for periodic synthetic frames with a configurable in-memory count and interval.
+It captures immediately, waits the interval after completion and skips busy
+captures without queueing. Stop cannot interrupt an in-flight capture, so it
+reports `stopping` until the worker ends. Independent verification passed
+13/13 tests and a synthetic thread probe. A capture error can briefly be
+reported while the worker is still exiting; a second start still checks that
+the worker is no longer alive. No thread remained after the probe. There is
+no physical camera, timer-enabled real stream or persistent archive.
+
 An MCP synthetic-stream candidate (`dfa94ba`) passed 27/27 independent tests
 across the stream, MCP, synthetic-phone and image-preparation modules. It adds
 distinct generate-new, latest and original-by-ID calls. The generated PNG and prepared JPEG are kept separately
-in a four-entry process-memory buffer; there is no real stream, persistent
-document, phone, periodic timer or local vision captioning yet. Image blocks
+in a four-entry process-memory buffer; that revision has no real stream,
+persistent document, phone, periodic timer or local vision captioning. Image blocks
 can be suppressed for these tools while text and synthetic capture remain
 available; the setting is not a global switch for existing tools. A locally
 generated frame is not an original phone photograph. Process restart behavior
@@ -111,9 +121,7 @@ was reviewed as in-memory source behavior but not independently exercised in a
 restart probe. Installed `80d9c1e` and published `7dad584` share tree
 `b1a5742`. Do not treat this as completed delivery to a model.
 
-The user asked to continue after a pause on 2026-12-06. The goal status was
-still reported as paused when checked; automatic continuation must not be
-assumed. The optional WebSocket client has a
+The optional WebSocket client has a
 `start_turn_and_wait` candidate (`0eeaf7a`) that passed 8/8 independent tests;
 its code is included in the installed/public tree above. It attempts to match a terminal notification by thread and
 turn ID, including one received before the start response, with bounded early
@@ -236,7 +244,8 @@ device or model.
 
 ## Next
 
-Continue the agreed camera and document flow with simulator-first tests.
+Integrate the independently verified synthetic periodic sampler, then continue
+the agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality
 or local-only routing. Continue the bounded, explicit

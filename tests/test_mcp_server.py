@@ -109,7 +109,7 @@ class MCPServerTests(unittest.IsolatedAsyncioTestCase):
                     tools = await client.list_tools()
                     self.assertEqual(
                         {tool.name for tool in tools.tools},
-                        {"get_current_state", "get_room_map", "get_movement_history", "get_vacuum_observation", "get_vacuum_map_image", "refresh_vacuum_state", "get_synthetic_camera_event", "get_synthetic_camera_reconstruction", "get_simulated_phone_frame", "get_latest_simulated_stream_frame", "capture_simulated_stream_frame", "get_simulated_stream_original"},
+                        {"get_current_state", "get_room_map", "get_movement_history", "get_vacuum_observation", "get_vacuum_map_image", "refresh_vacuum_state", "get_synthetic_camera_event", "get_synthetic_camera_reconstruction", "get_simulated_phone_frame", "get_latest_simulated_stream_frame", "capture_simulated_stream_frame", "get_simulated_stream_original", "start_simulated_stream", "stop_simulated_stream", "get_simulated_stream_status"},
                     )
                     result = await client.call_tool("get_current_state", {})
                     self.assertFalse(result.is_error)
@@ -146,7 +146,7 @@ class MCPServerTests(unittest.IsolatedAsyncioTestCase):
                 tools = await client.list_tools()
                 self.assertEqual(
                     {tool.name for tool in tools.tools},
-                    {"get_current_state", "get_room_map", "get_movement_history", "get_vacuum_observation", "get_vacuum_map_image", "refresh_vacuum_state", "get_synthetic_camera_event", "get_synthetic_camera_reconstruction", "get_simulated_phone_frame", "get_latest_simulated_stream_frame", "capture_simulated_stream_frame", "get_simulated_stream_original"},
+                    {"get_current_state", "get_room_map", "get_movement_history", "get_vacuum_observation", "get_vacuum_map_image", "refresh_vacuum_state", "get_synthetic_camera_event", "get_synthetic_camera_reconstruction", "get_simulated_phone_frame", "get_latest_simulated_stream_frame", "capture_simulated_stream_frame", "get_simulated_stream_original", "start_simulated_stream", "stop_simulated_stream", "get_simulated_stream_status"},
                 )
                 result = await client.call_tool("get_current_state", {})
                 self.assertFalse(result.is_error)

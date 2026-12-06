@@ -204,6 +204,29 @@ def get_simulated_stream_original(frame_id: str, include_image: bool = True) -> 
 
 
 @mcp.tool()
+def start_simulated_stream(interval_seconds: float = 30, frame_limit: int = 4) -> str:
+    """Explicitly start periodic synthetic frames; never start a phone camera."""
+    if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
+        return json.dumps({"state": "unavailable", "reason": "simulated_phone_not_enabled"})
+    result = _simulated_stream.start_periodic(
+        interval_seconds, frame_limit,
+        enabled=lambda: os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") == "simulated_phone")
+    return json.dumps(result, separators=(",", ":"))
+
+
+@mcp.tool()
+def stop_simulated_stream() -> str:
+    """Request sampler stop; an in-flight synthetic frame may still finish."""
+    return json.dumps(_simulated_stream.stop_periodic(), separators=(",", ":"))
+
+
+@mcp.tool()
+def get_simulated_stream_status() -> str:
+    """Read sampler state without starting or stopping anything."""
+    return json.dumps(_simulated_stream.periodic_status(), separators=(",", ":"))
+
+
+@mcp.tool()
 def get_vacuum_observation(include_map: bool = False) -> str:
     """Read the user-configured vacuum; missing fields remain unknown."""
     source = os.environ.get("ROOM_CONTEXT_VACUUM_SOURCE", "")
