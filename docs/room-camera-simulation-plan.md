@@ -99,14 +99,16 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-An in-development MCP document resource combines an explicitly opted-in room
+An MCP document resource combines an explicitly opted-in room
 state with a synthetic frame catalog. The document omits room state by default;
 opting in can read the user's configured state database, even with a synthetic
 phone source. Frame references resolve only while retained and while synthetic
 images are enabled. The room state and catalog are separate reads, and cached
 client responses may be stale. This is not a local document link, automatic
-context delivery, a physical camera, or a semantic photo description. A local
-synthetic/temp MCP check passed; independent review and integration are pending.
+context delivery, a physical camera, or a semantic photo description. Independent
+synthetic/temp verification passed 25/25 on `d7bfc00`; the installed snapshot
+and public `cbae41e` share tree `0655a51b`. Arbitrary client caching and live
+delivery remain unverified.
 
 An explicitly created, separate SQLite archive candidate stores generated
 frame bytes and preview bytes independently, with insertion, retention and
@@ -279,8 +281,8 @@ device or model.
 
 ## Next
 
-Independently verify and integrate the MCP document candidate, then develop a
-user-facing opt-in for the verified synthetic archive and stream integration. Continue the
+Develop a user-facing opt-in for the verified synthetic archive and stream
+integration, and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality
