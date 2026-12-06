@@ -48,7 +48,7 @@ class SimulatedPhoneTests(unittest.TestCase):
         self.assertEqual(self.store.synthetic_camera_event(2)["camera_source"], "synthetic")
         phone_event = self.store.synthetic_camera_event(3)
         self.assertEqual((phone_event["status"], phone_event["camera_source"]), ("ready", "simulated_phone"))
-        expected_edges, expected_jpeg = prepare_phone_image(render_simulated_phone_frame(3), "image/png")
+        expected_edges, expected_jpeg = prepare_phone_image(render_simulated_phone_frame(3), "image/png", include_edges=False)
         self.assertEqual(phone_event["edges"], expected_edges)
         with patch.object(mcp_server, "_store", return_value=self.store):
             contents = mcp_server.get_synthetic_camera_reconstruction(3)
@@ -136,7 +136,7 @@ class SimulatedPhoneTests(unittest.TestCase):
         source = BytesIO()
         Image.new("RGB", (80, 40), "red").save(source, format="JPEG")
         jpeg = source.getvalue()
-        expected_edges, _ = prepare_phone_image(jpeg, "image/jpeg")
+        expected_edges, _ = prepare_phone_image(jpeg, "image/jpeg", include_edges=False)
         self.assertEqual(process_synthetic_camera_events(self.store, capture_phone=lambda _: jpeg)["ready"], 1)
         self.assertEqual(self.store.synthetic_camera_event(2)["edges"], expected_edges)
         with closing(sqlite3.connect(self.store.path)) as connection:

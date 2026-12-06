@@ -29,7 +29,7 @@ class SyntheticCameraTests(unittest.TestCase):
         self.assertNotIn("[SYNTHETIC_CAMERA]", result["contexts"][0])
         for context in result["contexts"][1:]:
             self.assertIn("camera_source=simulated_phone phone_position=unknown", context)
-            self.assertIn("#=contrast edge", context)
+            self.assertNotIn("#=contrast edge", context)
 
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -46,7 +46,7 @@ class SyntheticCameraTests(unittest.TestCase):
         self.store.mark_hook_emitted(*delivery)
         return output["hookSpecificOutput"]["additionalContext"]
 
-    def test_motion_pending_then_edges_and_no_duplicate(self):
+    def test_motion_pending_then_ready_and_no_duplicate(self):
         self.store.record(self.states[0], queue_synthetic_camera=True)
         self.assertNotIn("[SYNTHETIC_CAMERA]", self._emit())
         self.store.record(self.states[1], queue_synthetic_camera=True)
@@ -56,12 +56,10 @@ class SyntheticCameraTests(unittest.TestCase):
         self.assertEqual(process_synthetic_camera_events(self.store), {"ready": 1, "failed": 0, "remaining": 0})
         ready = self._emit()
         self.assertIn("[SYNTHETIC_CAMERA]", ready)
-        self.assertIn("#=contrast edge", ready)
-        self.assertIn("not object labels; content may be sensitive", ready)
+        self.assertNotIn("#=contrast edge", ready)
         self.assertIn("generated_at=", ready)
         self.assertIn("frame_key_vs_current=same", ready)
         self.assertIn("order/view/physical frame unknown", ready)
-        self.assertEqual(len(ready.split("content may be sensitive\n", 1)[1].splitlines()), 12)
         self.assertIsNone(self._emit())
         duplicate = replace(self.states[1], pose=replace(self.states[1].pose, observed_at=self.start + timedelta(seconds=2)))
         self.assertFalse(self.store.record(duplicate, queue_synthetic_camera=True))
@@ -71,8 +69,7 @@ class SyntheticCameraTests(unittest.TestCase):
             rows = connection.execute("SELECT status, edges FROM synthetic_camera_events").fetchall()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][0], "ready")
-        self.assertTrue(set(rows[0][1]) <= {".", "#", "?", "\n"})
-        self.assertEqual(set(rows[0][1].splitlines()[0]), {"?"})
+        self.assertEqual(rows[0][1], "")
 
     def test_no_capture_for_heading_map_or_duplicate(self):
         self.store.record(self.states[0], queue_synthetic_camera=True)
@@ -214,10 +211,10 @@ class SyntheticCameraTests(unittest.TestCase):
         self.assertIn("[CAMERA_OMITTED]", first)
         second = self._emit()
         self.assertIn("[SYNTHETIC_CAMERA]", second)
-        self.assertIn("#=contrast edge", second)
+        self.assertNotIn("#=contrast edge", second)
         self.assertIsNone(self._emit())
 
-    def test_permanently_oversized_event_has_fallback_and_does_not_block_next(self):
+    def test_legacy_edges_are_not_delivered_or_block_later_events(self):
         self.store.record(self.states[0], queue_synthetic_camera=True)
         self._emit()
         self.store.record(self.states[1], queue_synthetic_camera=True)
@@ -226,15 +223,15 @@ class SyntheticCameraTests(unittest.TestCase):
         self.store.record(self.states[2], queue_synthetic_camera=True)
         process_synthetic_camera_events(self.store)
         first = self._emit()
-        self.assertIn(f"event={claimed[0]} exceeds context limit", first)
-        self.assertIn("stored edges available via get_synthetic_camera_event", first)
+        self.assertIn(f"event={claimed[0]}", first)
+        self.assertNotIn("#" * 1000, first)
         with patch("room_context_bridge.mcp_server.default_database_path", return_value=self.store.path):
             import json
             fetched = json.loads(mcp_server.get_synthetic_camera_event(claimed[0]))
-        self.assertEqual(fetched["event"]["edges"], "#" * 1000)
+        self.assertNotIn("edges", fetched["event"])
         second = self._emit()
         self.assertIn("trigger=(1,0.8)m", second)
-        self.assertIn("#=contrast edge", second)
+        self.assertNotIn("#=contrast edge", second)
         self.assertIsNone(self._emit())
 
     def test_stalled_processing_is_retrievable_and_does_not_block_later_ready_event(self):
@@ -250,11 +247,11 @@ class SyntheticCameraTests(unittest.TestCase):
         self.assertEqual(self.store.synthetic_camera_event(stuck[0])["status"], "processing")
         second = self._emit()
         self.assertIn("trigger=(1,0.8)m", second)
-        self.assertIn("#=contrast edge", second)
+        self.assertNotIn("#=contrast edge", second)
         self.store.finish_synthetic_camera_event(stuck[0], edges=".#\n#.", captured_at=self.start)
         recovered = self._emit()
         self.assertIn("trigger=(0.4,0.1)m", recovered)
-        self.assertIn(".#\n#.", recovered)
+        self.assertNotIn(".#\n#.", recovered)
         self.assertIsNone(self._emit())
 
     def test_camera_is_opt_in(self):

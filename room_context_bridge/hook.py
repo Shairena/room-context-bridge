@@ -47,8 +47,7 @@ def prepare_hook_output(
         if status == "ready":
             camera_text = (f"[SYNTHETIC_CAMERA] {position}; event={camera['history_id']}; "
                            f"generated_at={camera['captured_at']} local_wall; order/view/physical frame unknown; "
-                           "#=contrast edge, .=no strong edge, ?=unassessed; not object labels; content may be sensitive\n"
-                           + camera["edges"])
+                           "image availability is not guaranteed")
         elif status in {"pending", "processing"} and camera["later_exists"]:
             camera_text = (f"[SYNTHETIC_CAMERA] event={camera['history_id']} status={status}; "
                            f"frame_key_vs_current={camera['frame_key_vs_current']}; physical frame unknown; deferred event available via get_synthetic_camera_event")
@@ -76,7 +75,7 @@ def prepare_hook_output(
                                           max_bytes=MAX_CAMERA_CONTEXT_BYTES)
         if "[CAMERA_OMITTED]" in movement_context:
             camera_text = (f"[SYNTHETIC_CAMERA] event={camera['history_id']} exceeds context limit; "
-                           f"frame_key_vs_current={camera['frame_key_vs_current']}; physical frame unknown; stored edges available via get_synthetic_camera_event")
+                           f"frame_key_vs_current={camera['frame_key_vs_current']}; physical frame unknown; event metadata available via get_synthetic_camera_event")
     context = render_context(
         state, include_map=include_map, previous=previous_position, camera_text=camera_text,
         max_bytes=(MAX_MAP_CONTEXT_BYTES if include_map and state.room_map.layout else

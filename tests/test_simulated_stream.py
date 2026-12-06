@@ -60,7 +60,7 @@ class SimulatedStreamTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([block.type for block in result.content], ["text"])
                 note = json.loads(result.content[0].text)
                 self.assertFalse(note["image_allowed"])
-                self.assertTrue(note["edges"])
+                self.assertNotIn("edges", note)
                 original = await client.call_tool("get_simulated_stream_original", {"frame_id": note["frame_id"]})
                 self.assertEqual([block.type for block in original.content], ["text"])
                 self.assertIsNotNone(stream.get(note["frame_id"]))

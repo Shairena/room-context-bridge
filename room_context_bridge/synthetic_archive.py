@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Iterator
 
 from .home_assistant import MAX_IMAGE_BYTES, validate_still_image
-from .simulated_stream import SimulatedFrame
+from .simulated_stream import SimulatedFrame, validate_description
 
 
 _APPLICATION_ID = 0x52434246
@@ -55,6 +55,7 @@ class ArchivedFrame:
     original_png: bytes
     preview_jpeg: bytes
     edges: str
+    description: str | None = None
 
 
 class SyntheticFrameArchive:
@@ -158,22 +159,50 @@ class SyntheticFrameArchive:
 
     def catalog(self) -> list[dict]:
         with self._connection(read_only=True) as db:
+            descriptions = self._description_query(db)
             rows = db.execute("SELECT substr(frame_id, 1, 33), substr(received_at, 1, 65) "
-                              "FROM frames ORDER BY sequence DESC LIMIT 17").fetchall()
+                              f", {descriptions} FROM frames ORDER BY sequence DESC LIMIT 17").fetchall()
         if len(rows) > 16:
             raise ValueError("invalid_synthetic_archive")
-        for frame_id, received_at in rows:
+        for frame_id, received_at, description in rows:
             _validate_frame_id(frame_id)
             _validate_receipt_time(received_at)
+            if description is not None:
+                validate_description(description)
         return [{"frame_id": frame_id, "received_at": received_at, "source": "synthetic_generated",
-                 "capture_time": None, "position": None} for frame_id, received_at in rows]
+                 "capture_time": None, "position": None, "description": description}
+                for frame_id, received_at, description in rows]
+
+    @staticmethod
+    def _description_query(db: sqlite3.Connection) -> str:
+        present = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='frame_descriptions'").fetchone()
+        if not present:
+            return "NULL"
+        return ("(SELECT CASE WHEN length(CAST(description AS BLOB)) <= 256 THEN description END "
+                "FROM frame_descriptions WHERE frame_descriptions.frame_id = frames.frame_id)")
+
+    def set_description(self, frame_id: str, description: str) -> bool:
+        _validate_frame_id(frame_id)
+        validate_description(description)
+        with self._connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM frames WHERE frame_id = ?", (frame_id,)).fetchone() is None:
+                return False
+            db.execute("CREATE TABLE IF NOT EXISTS frame_descriptions "
+                       "(frame_id TEXT PRIMARY KEY, description TEXT NOT NULL)")
+            db.execute("CREATE TRIGGER IF NOT EXISTS frame_description_cleanup AFTER DELETE ON frames "
+                       "BEGIN DELETE FROM frame_descriptions WHERE frame_id = OLD.frame_id; END")
+            db.execute("INSERT INTO frame_descriptions (frame_id, description) VALUES (?, ?) "
+                       "ON CONFLICT(frame_id) DO UPDATE SET description = excluded.description", (frame_id, description))
+        return True
 
     def _read(self, frame_id: str | None) -> ArchivedFrame | None:
         with self._connection(read_only=True) as db:
+            descriptions = self._description_query(db)
             row = db.execute("SELECT substr(frame_id, 1, 33), substr(received_at, 1, 65), "
                              "CASE WHEN length(original_png) BETWEEN 1 AND ? THEN original_png END, "
                              "CASE WHEN length(preview_jpeg) BETWEEN 1 AND ? THEN preview_jpeg END, "
-                             "substr(edges, 1, 1025) FROM frames "
+                             f"substr(edges, 1, 1025), {descriptions} FROM frames "
                              "WHERE sequence = (SELECT sequence FROM frames WHERE (? IS NULL OR frame_id = ?) "
                              "ORDER BY sequence DESC LIMIT 1)",
                              (MAX_IMAGE_BYTES, _MAX_PREVIEW_BYTES, frame_id, frame_id)).fetchone()
@@ -185,6 +214,8 @@ class SyntheticFrameArchive:
         _validate_frame_id(frame.frame_id)
         _validate_receipt_time(frame.received_at)
         _validate_edges(frame.edges)
+        if frame.description is not None:
+            validate_description(frame.description)
         validate_still_image(frame.original_png, "image/png", max_bytes=MAX_IMAGE_BYTES)
         validate_still_image(frame.preview_jpeg, "image/jpeg", max_bytes=_MAX_PREVIEW_BYTES)
         return frame

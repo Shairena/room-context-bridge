@@ -159,7 +159,7 @@ class SyntheticDeliveryTests(unittest.TestCase):
         self.assertIn("[ROOM_GRID]", result["contexts"][0])
         for context in result["contexts"][1:]:
             self.assertIn("camera_source=simulated_phone", context)
-            self.assertIn("#=contrast edge", context)
+            self.assertNotIn("#=contrast edge", context)
 
     def test_recipient_failure_does_not_acknowledge_pending_context(self):
         with tempfile.TemporaryDirectory() as directory:

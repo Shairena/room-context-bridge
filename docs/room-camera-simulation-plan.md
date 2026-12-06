@@ -27,7 +27,9 @@ devices, live maps, credentials, or the user's existing state during simulation.
   spatial alignment.
 - The primary model interface is text plus reduced images; image delivery must
   be switchable off so text-only use remains possible. Textual descriptions
-  should also be available for spatial memory. Image delivery is explicit and
+  should also be available for spatial memory. The user chose a small image
+  with text or text with a reference to the small image, not image contours.
+  Image delivery is explicit and
   must not silently upload real photos or enable access to a real chat during
   simulation. Investigate an on-PC local vision model,
   initially using a ready-made runner such as llama.cpp rather than an external
@@ -98,6 +100,19 @@ States: pending, in progress, completed, negative result, blocked.
    coordinated installation, and MIT publication of the reviewed snapshot.
 
 ## Current
+
+The user chose small images and text descriptions, optionally text plus an
+image reference, instead of image contours. A synthetic path
+accepts a bounded untrusted caller-supplied description, associates it with a
+retained frame, exposes a JPEG preview resource, and stops generating or
+delivering contours in camera-event and stream paths. The old edge helper and
+historical database values remain for compatibility; no old data are deleted.
+The server does not itself generate a description or prove that a model viewed
+an image. Independent verification passed 81/81 on `19d4391`; a description
+input allocation fix in `4a3758f` passed its focused independent test, while
+the MCP/JSON parser's input allocation is not bounded by that fix. The changed
+Home Assistant synthetic-loopback integration case passed locally. Installation
+and publication are pending.
 
 An MCP startup option explicitly connects a dedicated synthetic
 archive. A new archive has a configurable limit; reopening preserves its limit
@@ -292,7 +307,8 @@ device or model.
 
 ## Next
 
-Develop graphical setup and investigate actual client refresh behavior. Continue the
+Integrate the verified description/preview change, then develop graphical setup
+and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality

@@ -113,9 +113,10 @@ def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthe
                         content_type = "image/jpeg"
                     else:
                         raise ValueError("unsupported simulated frame")
-                edges, jpeg = prepare_phone_image(frame, content_type)
+                edges, jpeg = prepare_phone_image(frame, content_type, include_edges=False)
             else:
-                edges = edge_text(frame)
+                validate_still_image(frame, "image/png", max_pixels=4_000_000)
+                edges = ""
         except Exception:
             store.finish_synthetic_camera_event(event_id, edges=None, captured_at=None)
             failed += 1

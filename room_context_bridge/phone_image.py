@@ -12,12 +12,14 @@ MAX_PHONE_PIXELS = 16_000_000
 
 
 def prepare_phone_image(data: bytes, content_type: str, *, max_dimension: int = 512,
-                        quality: int = 70) -> tuple[str, bytes]:
+                        quality: int = 70, include_edges: bool = True) -> tuple[str, bytes]:
     """Return text edges and a resized JPEG; neither output is anonymized."""
     if isinstance(max_dimension, bool) or not isinstance(max_dimension, int) or max_dimension < 1:
         raise ValueError("max_dimension must be a positive integer")
     if isinstance(quality, bool) or not isinstance(quality, int) or not 1 <= quality <= 100:
         raise ValueError("quality must be an integer from 1 to 100")
+    if type(include_edges) is not bool:
+        raise ValueError("include_edges must be a boolean")
     if isinstance(data, bytes) and len(data) > MAX_IMAGE_BYTES:
         raise ValueError("phone image exceeds encoded byte limit")
     try:
@@ -42,7 +44,7 @@ def prepare_phone_image(data: bytes, content_type: str, *, max_dimension: int = 
                 clean = Image.new("RGB", oriented.size)
                 clean.paste(oriented.convert("RGB"))
             clean.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
-            edges = _edge_text_from_image(clean)
+            edges = _edge_text_from_image(clean) if include_edges else ""
             jpeg = BytesIO()
             clean.save(jpeg, format="JPEG", quality=quality)
         return edges, jpeg.getvalue()

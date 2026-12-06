@@ -18,10 +18,10 @@ After installing the requirements, an isolated offline demonstration is:
 ```
 
 It converts a fictional Valetudo-format map and prints its text grid followed
-by two position updates with simulated phone contours. It uses a temporary
+by two position updates with synthetic camera-event metadata. It uses a temporary
 database, makes no network requests and does not connect to a phone or model.
-The receipt times and map are fictional, and the contours do not identify
-objects. This command does not populate the ordinary bridge state.
+The receipt times and map are fictional. This command does not populate the
+ordinary bridge state.
 
 The older persistent route below is a different simulator and **does** write
 to the bridge's ordinary local database. Use it only with a separate data
@@ -247,12 +247,10 @@ cannot establish frame compatibility for camera events. Numerically equivalent
 integer and floating-point coefficients can produce different identifiers, so
 changing their representation may conservatively suppress a frame.
 
-The synthetic renderer creates a small generated image; Pillow's edge filter
-produces an 18-by-12 text view. `#` marks a contrast edge, `.` means no strong
-edge, and `?` is not assessed. These are not object labels, a map, an estimate
-of camera location, or anonymization. Even edge representations can reveal
-private content. The simulator stores only text edges, event status and times,
-not the generated image bytes. They remain in the local database until removed.
+The event simulator creates a small generated image and records event status and
+times, not the generated image bytes. New events do not compute or deliver
+image contours. Historical edge data, if present, remain in the local database
+until explicitly removed; the hook and event retrieval tool do not expose them.
 Removing `ROOM_CONTEXT_CAMERA_SOURCE` stops new events, but does not erase
 previous events or prevent a configured hook from delivering them.
 
@@ -273,9 +271,9 @@ Android implementation. The legacy `capture_phone` bytes callback remains
 supported for tests and does not verify response correlation. The exchange is
 synchronous and has no enforced timeout; a real phone transport still needs
 explicit pairing, encryption, authentication, deadlines and user permission.
-The simulated phone frame goes through the same in-memory JPEG/PNG preparation
-helper described below before its edges are stored; neither input frame nor
-prepared JPEG is retained in the event database.
+The simulated phone frame goes through the in-memory JPEG/PNG preparation
+helper described below; neither input frame nor prepared JPEG is retained in the
+event database.
 
 For a separate synthetic stream experiment, the MCP tools
 `capture_simulated_stream_frame`, `get_latest_simulated_stream_frame` and
@@ -285,7 +283,7 @@ are enabled only when `ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`; no real
 camera or network is accessed. By default four frames are retained in process
 memory, not on disk; restarting the server loses them. The generated PNG is
 not a phone original, and receipt age does not establish a physical capture
-time or pose. No visual captioning or real stream is implemented here.
+time or pose. No automatic visual captioning or real stream is implemented here.
 `start_simulated_stream` explicitly starts a periodic synthetic sampler;
 `stop_simulated_stream` requests stop, and `get_simulated_stream_status`
 reports `running`, `stopping`, `stopped` or a generic `error`. Nothing starts
@@ -297,7 +295,7 @@ second to avoid a busy loop, and the in-memory frame limit is configurable from
 `stopping` until it finishes. Changing the configured source stops further
 periodic captures when the worker checks it on the next cycle. An existing
 in-flight synthetic capture may finish. There is still no real stream, phone,
-local model description or connected persistent photo archive.
+local model description or connected real-photo archive.
 Setting `ROOM_CONTEXT_SIMULATED_STREAM_IMAGES=disabled` suppresses image blocks
 from these three tools, including explicit original retrieval, while text and
 synthetic capture remain available. This setting does not affect the other
@@ -310,8 +308,14 @@ source. Room state is excluded unless
 `ROOM_CONTEXT_SIMULATED_DOCUMENT_STATE=enabled` is explicitly set; that option
 reads the configured local state database, which may contain real room data
 even when the phone source is synthetic. State and frame catalog are read
-separately, not as a synchronized observation. No semantic descriptions are
-generated. These are MCP resources, not local file links: client support and
+separately, not as a synchronized observation. A caller may use
+`describe_simulated_stream_frame` to save a short description for a retained
+frame. The description is an unverified, untrusted caller claim: the server
+does not generate it or establish that a model viewed the frame. Descriptions
+are limited to 256 UTF-8 bytes and are removed with their frames. The document
+lists the description and a JPEG preview resource; `include_image=false` on
+the latest or capture tool returns text and the preview resource without image
+bytes. These are MCP resources, not local file links: client support and
 refresh behavior vary. A client must re-read the document without serving a
 cached copy for current entries. Expired frame references fail when the server
 is contacted, but already returned or cached data cannot be revoked. Disabling
@@ -361,8 +365,8 @@ privacy, permissions and transport review.
 The optional `on_phone_image` callback on the synthetic worker can hand the
 prepared JPEG to an in-process consumer. Handoff failures are returned with
 event IDs; a successful callback does not prove a model received the image.
-The callback runs after the edges are stored; failed image handoff does not
-erase them or retain the JPEG for retry. The caller owns any in-memory buffer.
+The callback runs after the event status is stored; failed image handoff does
+not retain the JPEG for retry. The caller owns any in-memory buffer.
 The opt-in `run_injection_loop` coroutine can poll a supplied source and send
 updates through a caller-supplied app-server connection and explicit thread ID.
 It sends text by default; `include_image=True` explicitly attaches available
@@ -448,7 +452,7 @@ The explicit retrieval tool compares against a current-state read; it is a
 best-effort snapshot and may be stale if a concurrent refresh occurs. Pending, failed
 or incompatible events are explicitly marked. If a result is too large for
 the camera update budget of 1280 UTF-8 bytes, the context reports its event ID
-and `get_synthetic_camera_event` can retrieve the stored text edges. If the
+and `get_synthetic_camera_event` can retrieve event metadata. If the
 initial map leaves insufficient room, the event is retried on a later prompt.
 A stalled event can be deferred so later events
 are not blocked, and is delivered if it later completes. Interrupted workers
@@ -456,7 +460,7 @@ may remain marked `processing`; automatic recovery is not implemented. Hook
 delivery is not atomic with stdout, so a crash or concurrent hooks may repeat
 an event. None of this proves that an open Codex session or a model received it.
 
-When edges are insufficient, the explicit MCP tool
+The explicit MCP tool
 `get_synthetic_camera_reconstruction(event_id)` returns a typed PNG and a
 text provenance block for a ready synthetic event. It makes a new 48-by-32
 synthetic drawing using the current event's simulator and renderer; it is

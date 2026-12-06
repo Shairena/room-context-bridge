@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 
@@ -20,6 +20,13 @@ class SimulatedFrame:
     original_png: bytes
     preview_jpeg: bytes
     edges: str
+    description: str | None = None
+
+
+def validate_description(description: str) -> None:
+    if (not isinstance(description, str) or len(description) > 256 or not description.strip() or not description.isprintable()
+            or len(description.encode("utf-8")) > 256):
+        raise ValueError("invalid_frame_description")
 
 
 class SimulatedStream:
@@ -59,7 +66,7 @@ class SimulatedStream:
             self._sequence += 1
             original = render_simulated_phone_frame(self._sequence)
             received_at, received_monotonic = datetime.now(timezone.utc).isoformat(), time.monotonic()
-            edges, preview = prepare_phone_image(original, "image/png")
+            edges, preview = prepare_phone_image(original, "image/png", include_edges=False)
             frame = SimulatedFrame(secrets.token_hex(16), received_at, received_monotonic, original, preview, edges)
             with self._lock:
                 if frame.frame_id in self._frames:
@@ -96,8 +103,20 @@ class SimulatedStream:
             return self._archive.catalog()
         with self._lock:
             return [{"frame_id": frame.frame_id, "received_at": frame.received_at,
-                     "source": "synthetic_generated", "capture_time": None, "position": None}
+                     "source": "synthetic_generated", "capture_time": None, "position": None,
+                     "description": frame.description}
                     for frame in reversed(self._frames.values())]
+
+    def set_description(self, frame_id: str, description: str) -> bool:
+        validate_description(description)
+        if self._archive is not None:
+            return self._archive.set_description(frame_id, description)
+        with self._lock:
+            frame = self._frames.get(frame_id)
+            if frame is None:
+                return False
+            self._frames[frame_id] = replace(frame, description=description)
+            return True
 
     def _archived(self, frame) -> SimulatedFrame | None:
         if frame is None:
@@ -106,7 +125,7 @@ class SimulatedStream:
             receipt = self._receipt_clocks.get(frame.frame_id)
         monotonic = receipt[1] if receipt is not None and receipt[0] == frame.received_at else None
         return SimulatedFrame(frame.frame_id, frame.received_at, monotonic, frame.original_png,
-                              frame.preview_jpeg, frame.edges)
+                              frame.preview_jpeg, frame.edges, frame.description)
 
     def start_periodic(self, interval: float = 30, capacity: int | None = None, *, enabled=lambda: True) -> dict:
         if (isinstance(interval, bool) or not isinstance(interval, (int, float))
