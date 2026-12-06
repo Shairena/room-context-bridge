@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sqlite3
@@ -217,8 +218,8 @@ def get_simulated_stream_original(frame_id: str, include_image: bool = True) -> 
 
 
 @mcp.tool()
-def start_simulated_stream(interval_seconds: float = 30, frame_limit: int = 4) -> str:
-    """Explicitly start periodic synthetic frames; never start a phone camera."""
+def start_simulated_stream(interval_seconds: float = 30, frame_limit: int | None = None) -> str:
+    """Start synthetic frames; the default limit is four or the existing archive limit."""
     if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
         return json.dumps({"state": "unavailable", "reason": "simulated_phone_not_enabled"})
     try:
@@ -394,5 +395,34 @@ def refresh_vacuum_state() -> str:
     return json.dumps(result)
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Room context MCP server")
+    parser.add_argument("--synthetic-archive", metavar="PATH", help="explicit synthetic frame archive")
+    parser.add_argument("--frame-limit", type=int, help="synthetic archive frame limit (1 to 16)")
+    args = parser.parse_args(argv)
+    if args.synthetic_archive is None:
+        if args.frame_limit is not None:
+            parser.error("--frame-limit requires --synthetic-archive")
+    else:
+        if not args.synthetic_archive or os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
+            parser.error("--synthetic-archive requires simulated_phone and a nonempty path")
+        if args.frame_limit is not None and not 1 <= args.frame_limit <= 16:
+            parser.error("--frame-limit must be between 1 and 16")
+        from .synthetic_archive import SyntheticFrameArchive
+        try:
+            try:
+                archive = SyntheticFrameArchive.create(args.synthetic_archive, frame_limit=args.frame_limit or 4)
+            except FileExistsError:
+                archive = SyntheticFrameArchive(args.synthetic_archive)
+            limit = archive.get_limit()
+            if args.frame_limit is not None and args.frame_limit != limit:
+                parser.error("archive frame limit differs; no limit was changed")
+            global _simulated_stream
+            _simulated_stream = SimulatedStream(capacity=limit, archive=archive)
+        except (OSError, sqlite3.Error, ValueError):
+            parser.error("synthetic archive could not be opened or created")
     mcp.run()
+
+
+if __name__ == "__main__":
+    main()

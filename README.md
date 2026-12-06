@@ -324,6 +324,20 @@ separately, and inserts and prunes old entries within one transaction. Its
 catalog is derived from the same database and uses opaque IDs, not clickable
 links. An application or test may explicitly pass this archive to a
 `SimulatedStream`; normal MCP configuration does not create or enable one.
+Alternatively, start the MCP server with `--synthetic-archive PATH` and
+`ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`. The path is selected by the local
+operator at startup, never by an MCP request. It must name a dedicated file in
+an existing, trusted directory, not the room-state database. A new archive
+defaults to four frames; `--frame-limit N` selects 1 through 16 on creation.
+Reopening uses the stored limit; an explicitly supplied different limit is
+rejected without changing it. The periodic tool uses that stored limit when
+its `frame_limit` is omitted. No sampler starts until explicitly requested.
+Startup fails if an existing file is not a valid synthetic archive; an
+interrupted first creation can leave an invalid file needing manual attention.
+Opening a chosen path may follow filesystem links, so do not select an
+untrusted or concurrently replaced path. This flag simulates only the phone
+frames, not the configured vacuum source: refresh may still contact a real
+source if separately configured.
 An archive-backed stream reads retained frames from the archive and can recover
 them after the stream object is recreated. The age based on a process-monotonic
 clock is unknown after recreation. In this mode the stream does not retain an

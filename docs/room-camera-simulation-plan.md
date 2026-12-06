@@ -99,6 +99,13 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An in-development MCP startup option explicitly connects a dedicated synthetic
+archive. A new archive has a configurable limit; reopening preserves its limit
+and refuses a conflicting setting. The default sampler uses the stored limit.
+No archive or sampler is started by default. Local temp-fixture startup,
+reopen and sampler check passed; independent verification and installation are
+pending. This is a command-line opt-in, not the planned graphical setup.
+
 An MCP document resource combines an explicitly opted-in room
 state with a synthetic frame catalog. The document omits room state by default;
 opting in can read the user's configured state database, even with a synthetic
@@ -281,8 +288,8 @@ device or model.
 
 ## Next
 
-Develop a user-facing opt-in for the verified synthetic archive and stream
-integration, and investigate actual client refresh behavior. Continue the
+Independently verify and integrate the synthetic archive startup option, then
+develop graphical setup and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality

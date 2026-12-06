@@ -108,17 +108,19 @@ class SimulatedStream:
         return SimulatedFrame(frame.frame_id, frame.received_at, monotonic, frame.original_png,
                               frame.preview_jpeg, frame.edges)
 
-    def start_periodic(self, interval: float = 30, capacity: int = 4, *, enabled=lambda: True) -> dict:
+    def start_periodic(self, interval: float = 30, capacity: int | None = None, *, enabled=lambda: True) -> dict:
         if (isinstance(interval, bool) or not isinstance(interval, (int, float))
                 or interval < 0.1 or interval > threading.TIMEOUT_MAX or not math.isfinite(interval)):
             raise ValueError("invalid_simulated_stream_interval")
-        if type(capacity) is not int or not 1 <= capacity <= 16:
+        if capacity is not None and (type(capacity) is not int or not 1 <= capacity <= 16):
             raise ValueError("invalid_simulated_stream_capacity")
         with self._sampler_lock:
             if self._worker is not None and self._worker.is_alive():
                 return {**self._status_locked(), "reason": "already_running"}
             generation = self._stop_generation
         archive_limit = self._archive.get_limit() if self._archive is not None else None
+        if capacity is None:
+            capacity = archive_limit if archive_limit is not None else 4
         with self._sampler_lock:
             if generation != self._stop_generation:
                 return {**self._status_locked(), "reason": "start_cancelled"}
