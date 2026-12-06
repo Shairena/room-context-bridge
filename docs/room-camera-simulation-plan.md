@@ -111,8 +111,8 @@ checks covered restart, retention, disabled images and another database with
 the same event ID. Independent review passed 74/74 on `64d0ae3`, including a
 synthetic loopback/stdio restart probe; child `6712cf4` passed 2/2 and removed
 the duplicate legacy JPEG cache in archive mode. A state-schema failure leaves
-the event in processing, with no automatic recovery. Installation and
-publication are pending.
+the event in processing, with no automatic recovery. Installed `3946ff0` and
+public `b789fd54` share tree `f9fbf566`.
 
 The user chose small images and text descriptions, optionally text plus an
 image reference, instead of image contours. A synthetic path
@@ -320,8 +320,7 @@ device or model.
 
 ## Next
 
-Integrate the verified event-to-frame archive route, then develop graphical
-setup, connect description generation to an appropriate
+Develop graphical setup, connect description generation to an appropriate
 vision-capable model, and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
