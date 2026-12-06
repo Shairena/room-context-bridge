@@ -99,12 +99,16 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-An in-development MCP startup option explicitly connects a dedicated synthetic
+An MCP startup option explicitly connects a dedicated synthetic
 archive. A new archive has a configurable limit; reopening preserves its limit
 and refuses a conflicting setting. The default sampler uses the stored limit.
 No archive or sampler is started by default. Local temp-fixture startup,
-reopen and sampler check passed; independent verification and installation are
-pending. This is a command-line opt-in, not the planned graphical setup.
+reopen and sampler check passed. Independent verification of `9a8de19` passed
+27/27 and exercised a real MCP subprocess across restart with a temporary
+synthetic archive. Installed `9a8de19` and public `7632385` share tree
+`eba1f1b6`. Symlink behavior was source-reviewed but could not be exercised on
+the test host, and concurrently replacing the archive path is not prevented.
+This is a command-line opt-in, not the planned graphical setup.
 
 An MCP document resource combines an explicitly opted-in room
 state with a synthetic frame catalog. The document omits room state by default;
@@ -288,8 +292,7 @@ device or model.
 
 ## Next
 
-Independently verify and integrate the synthetic archive startup option, then
-develop graphical setup and investigate actual client refresh behavior. Continue the
+Develop graphical setup and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality
