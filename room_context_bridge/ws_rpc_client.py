@@ -16,6 +16,22 @@ from websockets.uri import parse_uri
 from .jsonrpc_client import RpcProtocolError
 
 
+def _completed_turn(message: dict, thread_id: str) -> tuple[str, str] | None:
+    if message.get("method") != "turn/completed":
+        return None
+    params = message.get("params")
+    if not isinstance(params, dict) or not isinstance(params.get("threadId"), str):
+        raise RpcProtocolError("invalid_turn_notification")
+    if params["threadId"] != thread_id:
+        return None
+    turn = params.get("turn")
+    if (not isinstance(turn, dict) or not isinstance(turn.get("id"), str) or not 1 <= len(turn["id"]) <= 256
+            or not isinstance(turn.get("status"), str)
+            or turn["status"] not in {"completed", "failed", "interrupted"}):
+        raise RpcProtocolError("invalid_turn_notification")
+    return turn["id"], turn["status"]
+
+
 class WebSocketJsonRpcClient:
     def __init__(self, reader, writer, *, max_message_bytes: int = 8 * 1024 * 1024,
                  max_fragments: int = 256, deadline_s: float = 30.0):
@@ -44,15 +60,28 @@ class WebSocketJsonRpcClient:
     async def request(self, method: str, params: dict) -> dict:
         return await self._execute(method, params, initialize=False)
 
+    async def start_turn_and_wait(self, thread_id: str, params: dict) -> dict:
+        """Explicitly start a turn and wait for its terminal notification.
+
+        A timeout or disconnect leaves the start outcome unknown; do not retry
+        without reconciling server state. This does not detect an existing turn.
+        """
+        if (not isinstance(thread_id, str) or not thread_id.strip()
+                or not isinstance(params, dict) or params.get("threadId") != thread_id):
+            raise ValueError("invalid_turn_thread")
+        return await self._execute("turn/start", params, initialize=False, wait_thread=thread_id)
+
     async def close(self) -> None:
         self._usable = False
 
-    async def _execute(self, method: str, params: dict, *, initialize: bool) -> dict:
+    async def _execute(self, method: str, params: dict, *, initialize: bool, wait_thread: str | None = None) -> dict:
         try:
             async with asyncio.timeout(self._deadline):
                 async with self._lock:
                     if not self._usable or self._initialized == initialize:
                         raise RpcProtocolError("client_not_ready")
+                    if wait_thread is not None and params.get("threadId") != wait_thread:
+                        raise RpcProtocolError("turn_thread_changed")
                     if not self._handshake:
                         self._protocol.send_request(self._protocol.connect())
                         await self._flush()
@@ -61,11 +90,20 @@ class WebSocketJsonRpcClient:
                     self._next_id += 1
                     request_id = self._next_id
                     await self._send({"id": request_id, "method": method, "params": params})
+                    early_completions = {}
                     while True:
                         message = await self._read_message()
                         if "method" in message:
                             if "id" in message:
                                 raise RpcProtocolError("unsupported_server_request")
+                            if wait_thread is not None:
+                                completed = _completed_turn(message, wait_thread)
+                                if completed is not None:
+                                    turn_id, status = completed
+                                    # shortcut: 16 early IDs max; revisit for high-volume shared threads.
+                                    if turn_id in early_completions or len(early_completions) >= 16:
+                                        raise RpcProtocolError("early_completion_overflow")
+                                    early_completions[turn_id] = status
                             continue
                         if (type(message.get("id")) is not int or message["id"] != request_id
                                 or (("result" in message) == ("error" in message))
@@ -84,6 +122,32 @@ class WebSocketJsonRpcClient:
                         if not self._usable:
                             raise RpcProtocolError("client_closed")
                         self._initialized = True
+                    if wait_thread is not None:
+                        if "error" in message:
+                            error = message["error"]
+                            if (not isinstance(error, dict) or type(error.get("code")) is not int
+                                    or not isinstance(error.get("message"), str)):
+                                raise RpcProtocolError("invalid_turn_error")
+                            return {"state": "rejected"}
+                        result = message.get("result")
+                        turn = result.get("turn") if isinstance(result, dict) else None
+                        if (not isinstance(turn, dict) or not isinstance(turn.get("id"), str)
+                                or not 1 <= len(turn["id"]) <= 256):
+                            raise RpcProtocolError("invalid_turn_response")
+                        turn_id = turn["id"]
+                        status = early_completions.get(turn_id)
+                        while status is None:
+                            if not self._usable:
+                                raise RpcProtocolError("client_closed")
+                            notification = await self._read_message()
+                            if not self._usable:
+                                raise RpcProtocolError("client_closed")
+                            if "method" not in notification or "id" in notification:
+                                raise RpcProtocolError("unexpected_turn_message")
+                            completed = _completed_turn(notification, wait_thread)
+                            if completed is not None and completed[0] == turn_id:
+                                status = completed[1]
+                        return {"state": status, "turn_id": turn_id}
                     return message
         except (Exception, asyncio.CancelledError):
             self._usable = False

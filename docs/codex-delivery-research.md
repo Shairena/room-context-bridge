@@ -46,10 +46,12 @@ user database, or configuration is accessed by this research.
   2026-12-06). The bridge's current stream and WebSocket clients discard
   notifications while awaiting a response. Consequently they cannot use that
   notification to know when a started turn ends; a `turn/start` acknowledgement
-  alone is insufficient to serialize automatic turns. A future implementation
-  should also handle an event arriving before a response, as well as ordering,
-  matching IDs, disconnection and timeouts. This is a source-level observation,
-  not a tested Desktop integration.
+  alone is insufficient to serialize automatic turns. An opt-in WebSocket
+  `start_turn_and_wait` candidate now handles matching notifications before or
+  after its start response. The normal request method still discards them, and
+  the candidate is not called by the polling loop. A prior active user turn,
+  crash/reconnect reconciliation and actual Desktop integration remain open.
+  The candidate's independent review is pending.
 
 These links were accessed on 2026-12-05. A desktop binary was previously
 identified as version `0.171.0-alpha.13.2`, but its byte-for-byte correspondence

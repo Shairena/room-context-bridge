@@ -276,6 +276,21 @@ explicit pairing, encryption, authentication, deadlines and user permission.
 The simulated phone frame goes through the same in-memory JPEG/PNG preparation
 helper described below before its edges are stored; neither input frame nor
 prepared JPEG is retained in the event database.
+
+For a separate synthetic stream experiment, the MCP tools
+`capture_simulated_stream_frame`, `get_latest_simulated_stream_frame` and
+`get_simulated_stream_original` generate a new frame, read the latest one
+without generating, or retrieve its retained generated PNG by frame ID. They
+are enabled only when `ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`; no real
+camera or network is accessed. At most four frames are retained in process
+memory, not on disk; restarting the server loses them. The generated PNG is
+not a phone original, and receipt age does not establish a physical capture
+time or pose. No timer, visual captioning or real stream is implemented here.
+Setting `ROOM_CONTEXT_SIMULATED_STREAM_IMAGES=disabled` suppresses image blocks
+from these three tools, including explicit original retrieval, while text and
+synthetic capture remain available. This setting does not affect the other
+image tools or remove retained data. Unknown values also suppress image blocks.
+
 The optional `on_phone_image` callback on the synthetic worker can hand the
 prepared JPEG to an in-process consumer. Handoff failures are returned with
 event IDs; a successful callback does not prove a model received the image.

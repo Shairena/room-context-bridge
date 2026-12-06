@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 from collections import OrderedDict
 from datetime import datetime
 
@@ -14,6 +15,7 @@ from mcp_types import ImageContent, TextContent
 from .home_assistant import read_home_assistant, read_home_assistant_image
 from .home_assistant_grid import CalibrationError, home_assistant_room_state, parse_settings
 from .storage import StaleObservationError, StateStore, default_database_path
+from .simulated_stream import SimulatedFrame, SimulatedStream
 from .valetudo_grid import valetudo_room_state
 from .vacuum_sources import VacuumSourceError, read_valetudo, read_xiaomi, valid_device_id
 
@@ -32,6 +34,7 @@ _simulated_frames: OrderedDict[tuple[str, int, str], bytes] = OrderedDict()
 _frames_lock = threading.Lock()
 _MAX_SIMULATED_FRAMES = 4
 _MAX_SIMULATED_FRAME_BYTES = 1024 * 1024
+_simulated_stream = SimulatedStream()
 
 
 def _store() -> StateStore | None:
@@ -145,6 +148,59 @@ def get_simulated_phone_frame(event_id: int) -> list[TextContent | ImageContent]
                        "capture_clock": event["capture_clock"], "clock_relation": event["clock_relation"],
                        "frame_key_vs_current": event["frame_key_vs_current"]}, separators=(",", ":"))
     return [TextContent(type="text", text=note), Image(data=data, format="jpeg").to_image_content()]
+
+
+def _simulated_stream_result(frame: SimulatedFrame | None, *, include_image: bool,
+                             original: bool = False, reason: str = "simulated_stream_empty") -> list[TextContent | ImageContent]:
+    if type(include_image) is not bool:
+        raise ValueError("invalid_image_option")
+    if frame is None:
+        return [TextContent(type="text", text=json.dumps({"available": False, "reason": reason}))]
+    image_allowed = os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") == "enabled"
+    include_image = include_image and image_allowed
+    note = json.dumps({"available": True, "frame_id": frame.frame_id, "source": "simulated_stream",
+                       "physical_camera": False, "received_at": frame.received_at,
+                       "capture_time": None, "position": None, "description": None,
+                       "seconds_since_receipt": max(0.0, round(time.monotonic() - frame.received_monotonic, 3)),
+                       "frame_kind": "generated_png_not_phone_original", "edges": frame.edges,
+                       "image_included": include_image, "image_allowed": image_allowed,
+                       "image_kind": "original" if original else "preview"},
+                      separators=(",", ":"))
+    content = [TextContent(type="text", text=note)]
+    if include_image:
+        content.append(Image(data=frame.original_png if original else frame.preview_jpeg,
+                             format="png" if original else "jpeg").to_image_content())
+    return content
+
+
+@mcp.tool(structured_output=False)
+def get_latest_simulated_stream_frame(include_image: bool = True) -> list[TextContent | ImageContent]:
+    """Read the most recent synthetic frame without generating another one."""
+    if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
+        return [TextContent(type="text", text='{"available":false,"reason":"simulated_phone_not_enabled"}')]
+    return _simulated_stream_result(_simulated_stream.latest(), include_image=include_image)
+
+
+@mcp.tool(structured_output=False)
+def capture_simulated_stream_frame(include_image: bool = True) -> list[TextContent | ImageContent]:
+    """Generate a new synthetic frame, never a physical phone capture."""
+    if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
+        return [TextContent(type="text", text='{"available":false,"reason":"simulated_phone_not_enabled"}')]
+    if type(include_image) is not bool:
+        raise ValueError("invalid_image_option")
+    return _simulated_stream_result(_simulated_stream.capture(), include_image=include_image,
+                                    reason="simulated_stream_busy")
+
+
+@mcp.tool(structured_output=False)
+def get_simulated_stream_original(frame_id: str, include_image: bool = True) -> list[TextContent | ImageContent]:
+    """Return the retained generated PNG, not a reconstruction or phone original."""
+    if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
+        return [TextContent(type="text", text='{"available":false,"reason":"simulated_phone_not_enabled"}')]
+    if not isinstance(frame_id, str) or len(frame_id) != 32 or any(c not in "0123456789abcdef" for c in frame_id):
+        return [TextContent(type="text", text='{"available":false,"reason":"simulated_frame_unavailable"}')]
+    return _simulated_stream_result(_simulated_stream.get(frame_id), include_image=include_image, original=True,
+                                    reason="simulated_frame_unavailable")
 
 
 @mcp.tool()

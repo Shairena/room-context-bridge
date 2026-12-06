@@ -40,6 +40,27 @@ class ServerWriter:
                     if self.mode == "invalid_initialize":
                         result = {}
                     self.server.send_text(json.dumps({"id": message["id"], "result": result}).encode())
+                elif method == "turn/start":
+                    def completed(thread, turn, status="completed"):
+                        payload = {"method": "turn/completed", "params": {"threadId": thread,
+                                   "turn": {"id": turn, "status": status}}}
+                        self.server.send_text(json.dumps(payload).encode())
+
+                    if self.mode == "turn_early":
+                        completed("synthetic", "expected")
+                    elif self.mode == "turn_overflow":
+                        for index in range(17):
+                            completed("synthetic", f"other-{index}")
+                    elif self.mode == "turn_malformed":
+                        completed("synthetic", "expected", "inProgress")
+                    response = ({"id": message["id"], "error": {"code": -1, "message": "synthetic refusal"}}
+                                if self.mode == "turn_rejected" else
+                                {"id": message["id"], "result": {"turn": {"id": "expected"}}})
+                    self.server.send_text(json.dumps(response).encode())
+                    if self.mode == "turn_late":
+                        completed("other-thread", "expected")
+                        completed("synthetic", "other-turn")
+                        completed("synthetic", "expected", "failed")
                 elif method == "request" and self.mode != "timeout":
                     if self.mode == "server_request":
                         self.server.send_text(b'{"id":99,"method":"unsupported"}')
@@ -60,6 +81,40 @@ class ServerWriter:
 
 
 class WebSocketRpcTests(unittest.IsolatedAsyncioTestCase):
+    async def test_turn_completion_before_and_after_response(self):
+        for mode, status in (("turn_early", "completed"), ("turn_late", "failed")):
+            with self.subTest(mode=mode):
+                reader = asyncio.StreamReader()
+                writer = ServerWriter(reader, mode)
+                client = WebSocketJsonRpcClient(reader, writer)
+                await client.initialize({"name": "synthetic", "version": "1"})
+                result = await client.start_turn_and_wait("synthetic", {"threadId": "synthetic", "input": []})
+                self.assertEqual(result, {"state": status, "turn_id": "expected"})
+                self.assertEqual(writer.sent_methods, ["initialize", "initialized", "turn/start"])
+
+    async def test_turn_invalid_overflow_and_timeout_poison_client(self):
+        for mode, error in (("turn_overflow", RpcProtocolError), ("turn_malformed", RpcProtocolError),
+                            ("turn_timeout", TimeoutError)):
+            with self.subTest(mode=mode):
+                reader = asyncio.StreamReader()
+                client = WebSocketJsonRpcClient(reader, ServerWriter(reader, mode), deadline_s=0.1)
+                await client.initialize({"name": "synthetic", "version": "1"})
+                with self.assertRaises(error):
+                    await client.start_turn_and_wait("synthetic", {"threadId": "synthetic", "input": []})
+                with self.assertRaises(RpcProtocolError):
+                    await client.request("request", {})
+
+    async def test_rejected_turn_and_thread_mismatch(self):
+        reader = asyncio.StreamReader()
+        writer = ServerWriter(reader, "turn_rejected")
+        client = WebSocketJsonRpcClient(reader, writer)
+        await client.initialize({"name": "synthetic", "version": "1"})
+        with self.assertRaises(ValueError):
+            await client.start_turn_and_wait("synthetic", {"threadId": "other"})
+        self.assertEqual(await client.start_turn_and_wait("synthetic", {"threadId": "synthetic"}),
+                         {"state": "rejected"})
+        self.assertEqual(writer.sent_methods, ["initialize", "initialized", "turn/start"])
+
     async def test_fragmented_response_and_ping(self):
         reader = asyncio.StreamReader()
         writer = ServerWriter(reader)

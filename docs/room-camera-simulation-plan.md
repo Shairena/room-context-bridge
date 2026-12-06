@@ -3,10 +3,63 @@
 ## Scope
 
 Build a simulator-first bridge that supplies a textual room map at session start,
-position changes with times, and a camera observation associated with each
-accepted change. Work with the collaborating chat on code and architecture;
+position changes with times, and camera observations on a configurable schedule
+or request. Work with the collaborating chat on code and architecture;
 verify the resulting code locally and independently. Do not access physical
 devices, live maps, credentials, or the user's existing state during simulation.
+
+## Agreed Direction
+
+- The phone is intended to be mounted on the vacuum. Show the camera position,
+  viewing direction and approximate field of view on the map when their
+  calibration is known. A field-of-view sector indicates possible visibility,
+  not proof that an object is visible; walls and furniture can obstruct it.
+  Preserve unknown position, direction, timing and calibration rather than
+  assigning an exact world location from a single image.
+- Generate position updates independently of the camera schedule. The desired
+  camera route transfers frames to the PC periodically, with an adjustable
+  interval (30 seconds is an example, not a fixed decision). A ready-made phone
+  video stream with frame sampling is a candidate; sampling a stream is not the
+  same as triggering a fresh full-resolution camera photo. Capture on a model
+  or user request remains desirable. Pair
+  each frame with capture time when available, otherwise receipt time and an
+  unknown capture time, plus the nearest known pose. Mark unverified timing or
+  spatial alignment.
+- The primary model interface is text plus reduced images; image delivery must
+  be switchable off so text-only use remains possible. Textual descriptions
+  should also be available for spatial memory. Image delivery is explicit and
+  must not silently upload real photos or enable access to a real chat during
+  simulation. Investigate an on-PC local vision model,
+  initially using a ready-made runner such as llama.cpp rather than an external
+  image-analysis service. Compare candidate models and resolutions on synthetic
+  or permitted images, including accuracy, missed objects, false statements,
+  Russian output, latency and resource usage. Model choice, image size and
+  quality remain open; image byte size is not a model-token estimate.
+- Keep full-resolution photos locally with a configurable count. Remove the
+  oldest photos and their links when the limit is exceeded, including any
+  derived copies managed by this project. The exact count and retention policy
+  remain to be chosen. A bounded processing queue must not grow indefinitely
+  when analysis is slower than capture; any skipped analysis must be visible.
+- Keep a stable reference in context to an updateable document containing the
+  map, observations and links to available photos. The assistant may explicitly
+  retrieve a reduced image, full image or relevant crop when needed; no full
+  image is sent automatically merely because a link exists. Deleting a local
+  file or link cannot retract content already sent to a model or chat history.
+- Use explicit camera start/stop and permissions, restrict photo access, and
+  avoid external photo transfer unless explicitly authorized. Physical phone,
+  vacuum, Home Assistant and the user's data remain off limits during simulation.
+  Test expiry, unavailable images, failures, timestamps, retention and any
+  interrupted deletion on synthetic inputs before connecting devices.
+
+The capture transport, retention count, analysis trigger, local model and the
+mechanism for granting access to the document are not yet selected. The shared
+Telegram guide was read: it describes VDO.Ninja as a video source and Xiaomi
+Home Assistant control for one E5, not a verified map source, timed snapshots,
+local captions or this project's delivery pipeline. Its movement instructions
+are not authorization to control a device. Streaming can use external signaling
+or relays, and the incoming video frame is not necessarily the phone camera's
+original still photo; assess locality, freshness, privacy and quality before
+choosing a transport.
 
 ## Status
 
@@ -22,10 +75,10 @@ States: pending, in progress, completed, negative result, blocked.
    tests; final `08dc124` passed 62/62 independent targeted tests, including
    synthetic HA/MCP/store/hook and a separate output-budget probe. These do not
    prove live delivery, physical alignment, or real phone-camera operation.
-3. **pending** — Representation research and evaluation. Compare compact
-   contours/text with resized images on synthetic fixtures, recording size,
-   errors and information lost. Do not assert that edges identify objects or
-   imply a fixed token cost. Preserve an explicitly chosen image fallback.
+3. **pending** — Evaluate resized photos and local text descriptions against
+   synthetic fixtures, including lost detail and resource usage. Contours can
+   be an auxiliary signal, not a substitute for image understanding. Full
+   resolution and cropped retrieval remain explicit options.
 4. **pending** — Phone integration design. The phone transport choice remains
    open. No real device is accessed during simulation.
    Assess a permission-based Android
@@ -45,6 +98,29 @@ States: pending, in progress, completed, negative result, blocked.
    coordinated installation, and MIT publication of the reviewed snapshot.
 
 ## Current
+
+An MCP synthetic-stream candidate (`dfa94ba`) passed 27/27 independent tests
+across the stream, MCP, synthetic-phone and image-preparation modules. It adds
+distinct generate-new, latest and original-by-ID calls. The generated PNG and prepared JPEG are kept separately
+in a four-entry process-memory buffer; there is no real stream, persistent
+document, phone, periodic timer or local vision captioning yet. Image blocks
+can be suppressed for these tools while text and synthetic capture remain
+available; the setting is not a global switch for existing tools. A locally
+generated frame is not an original phone photograph. Process restart behavior
+was reviewed as in-memory source behavior but not independently exercised in a
+restart probe. Do not treat this as completed delivery to a model.
+
+The user asked to continue after a pause on 2026-12-06. The goal status was
+still reported as paused when checked; automatic continuation must not be
+assumed. The optional WebSocket client has a
+`start_turn_and_wait` candidate (`0eeaf7a`) that passed 8/8 independent tests;
+it is not installed or published. It attempts to match a terminal notification by thread and
+turn ID, including one received before the start response, with bounded early
+IDs and a single request deadline. The normal polling loop and CLI do not call
+it. A completion does not prove model comprehension, and this does not detect
+another already-active turn, reconcile a lost receipt, or establish that a
+Desktop connection is safe to use. Its `close()` does not immediately interrupt
+an already-blocked read. No real turn was started by the tests.
 
 An offline user-facing `python -m room_context_bridge.simulator` demonstration
 passed independent test 1/1 and CLI execution at `871bc80`. It generates a fictional Valetudo-format map and
@@ -159,14 +235,16 @@ device or model.
 
 ## Next
 
-Investigate a bounded, explicit opt-in route from
-an accepted injection to a model turn on a synthetic recipient, including
-failure and restart semantics. Then continue the permission-based phone source
-after the transport choice is known;
-the existing fake-recipient experiment is not live delivery. Higher-entropy
-inputs and capture-side resizing still need
-assessment; the one uniform-frame peak is not general. Do not claim that a
-real model has received live data.
+Integrate the independently reviewed MCP synthetic-stream candidate, then
+continue the agreed camera and document flow with simulator-first tests. Consider sampling the video transport
+described in the reviewed Telegram guide without assuming original-still quality
+or local-only routing. Continue the bounded, explicit
+opt-in delivery route, including the reviewed turn-wait candidate's stop and
+reconciliation limits; the existing fake recipient is not live delivery.
+Evaluate locally run image description and photo resizing on permitted inputs
+before choosing a model or quality settings. Phone transport and retention
+count remain open. The one uniform-frame peak is not a general memory bound;
+do not claim a real model received live data.
 
 An integration candidate from the collaborating chat builds a
 `thread/inject_items` request from the existing hook output and matching
