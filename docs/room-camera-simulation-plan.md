@@ -108,13 +108,14 @@ can be suppressed for these tools while text and synthetic capture remain
 available; the setting is not a global switch for existing tools. A locally
 generated frame is not an original phone photograph. Process restart behavior
 was reviewed as in-memory source behavior but not independently exercised in a
-restart probe. Do not treat this as completed delivery to a model.
+restart probe. Installed `80d9c1e` and published `7dad584` share tree
+`b1a5742`. Do not treat this as completed delivery to a model.
 
 The user asked to continue after a pause on 2026-12-06. The goal status was
 still reported as paused when checked; automatic continuation must not be
 assumed. The optional WebSocket client has a
 `start_turn_and_wait` candidate (`0eeaf7a`) that passed 8/8 independent tests;
-it is not installed or published. It attempts to match a terminal notification by thread and
+its code is included in the installed/public tree above. It attempts to match a terminal notification by thread and
 turn ID, including one received before the start response, with bounded early
 IDs and a single request deadline. The normal polling loop and CLI do not call
 it. A completion does not prove model comprehension, and this does not detect
@@ -235,8 +236,8 @@ device or model.
 
 ## Next
 
-Integrate the independently reviewed MCP synthetic-stream candidate, then
-continue the agreed camera and document flow with simulator-first tests. Consider sampling the video transport
+Continue the agreed camera and document flow with simulator-first tests.
+Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality
 or local-only routing. Continue the bounded, explicit
 opt-in delivery route, including the reviewed turn-wait candidate's stop and
