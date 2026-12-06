@@ -111,8 +111,8 @@ The server does not itself generate a description or prove that a model viewed
 an image. Independent verification passed 81/81 on `19d4391`; a description
 input allocation fix in `4a3758f` passed its focused independent test, while
 the MCP/JSON parser's input allocation is not bounded by that fix. The changed
-Home Assistant synthetic-loopback integration case passed locally. Installation
-and publication are pending.
+Home Assistant synthetic-loopback integration case passed locally. Installed
+`a910474` and public `961403f6` share tree `c059282e`.
 
 An MCP startup option explicitly connects a dedicated synthetic
 archive. A new archive has a configurable limit; reopening preserves its limit
@@ -307,8 +307,8 @@ device or model.
 
 ## Next
 
-Integrate the verified description/preview change, then develop graphical setup
-and investigate actual client refresh behavior. Continue the
+Develop graphical setup, connect description generation to an appropriate
+vision-capable model, and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality
