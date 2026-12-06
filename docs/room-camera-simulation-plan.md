@@ -107,7 +107,8 @@ reports `stopping` until the worker ends. Independent verification passed
 13/13 tests and a synthetic thread probe. A capture error can briefly be
 reported while the worker is still exiting; a second start still checks that
 the worker is no longer alive. No thread remained after the probe. There is
-no physical camera, timer-enabled real stream or persistent archive.
+no physical camera, timer-enabled real stream or persistent archive. Installed
+`711b8a4` and public `fb5d058` share tree `1c460e6`.
 
 An MCP synthetic-stream candidate (`dfa94ba`) passed 27/27 independent tests
 across the stream, MCP, synthetic-phone and image-preparation modules. It adds
@@ -244,8 +245,8 @@ device or model.
 
 ## Next
 
-Integrate the independently verified synthetic periodic sampler, then continue
-the agreed camera and document flow with simulator-first tests.
+Continue the agreed camera and document flow with simulator-first tests,
+building on the installed synthetic periodic sampler.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality
 or local-only routing. Continue the bounded, explicit
