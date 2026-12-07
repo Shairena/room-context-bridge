@@ -101,9 +101,21 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+The synthetic event path reserves a frame ID while claiming
+the event, before frame generation. Claim and reservation roll back together if
+the binding schema cannot be created. A state-finalization error triggers one
+same-process retry with the exact same frame ID, timestamp and bytes; an
+already committed matching result is treated idempotently; a failed capture is
+also finalized without fabricating a frame. Repeated failure,
+process crash and a hung worker can still leave an event in processing; no
+blind reset or physical-camera recovery is claimed. Local synthetic checks
+passed. The parent `297164b` received an independent partial gate and a
+negative failed-capture observation; child `87aff76` fixed it and passed
+16/16 targeted tests. Installation and publication are pending.
+
 The synthetic movement route connects events to the explicitly
-enabled frame archive. A random frame ID is committed with the ready event in
-the state database; the exact generated PNG and JPEG are subsequently stored
+enabled frame archive. At `64d0ae3`, a random frame ID was committed with the
+ready event in the state database; the exact generated PNG and JPEG were subsequently stored
 in the separate bounded archive. Reads pair the event and ID in one state
 snapshot, then verify archive availability. Failure between commits leaves an
 explicitly unavailable frame, not a reconstructed substitute. Local synthetic
@@ -320,7 +332,8 @@ device or model.
 
 ## Next
 
-Develop graphical setup, connect description generation to an appropriate
+Integrate the verified event-finalization recovery change; then develop
+graphical setup, connect description generation to an appropriate
 vision-capable model, and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport

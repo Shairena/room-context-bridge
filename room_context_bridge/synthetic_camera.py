@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
-import secrets
+import sqlite3
 
 from .home_assistant import validate_still_image
 from .models import RoomState
@@ -91,10 +91,15 @@ def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthe
     image_handoff_failed = []
     frame_handoff_failed = []
     for _ in range(MAX_EVENTS_PER_REFRESH):
-        event = store.claim_synthetic_camera_event()
+        reserve_frame = on_phone_frame is not None
+        event = store.claim_synthetic_camera_event(reserve_frame=reserve_frame)
         if event is None:
             break
-        event_id, state = event
+        if reserve_frame:
+            event_id, state, frame_id = event
+        else:
+            event_id, state = event
+            frame_id = None
         try:
             event_data = store.synthetic_camera_event(event_id)
             if event_data is None:
@@ -121,11 +126,24 @@ def process_synthetic_camera_events(store: StateStore, *, capture=capture_synthe
                 validate_still_image(frame, "image/png", max_pixels=4_000_000)
                 edges = ""
         except Exception:
-            store.finish_synthetic_camera_event(event_id, edges=None, captured_at=None)
+            try:
+                store.finish_synthetic_camera_event(event_id, edges=None, captured_at=None, frame_id=frame_id,
+                                                    require_frame_binding=frame_id is not None)
+            except (OSError, sqlite3.Error):
+                if frame_id is None:
+                    raise
+                store.finish_synthetic_camera_event(event_id, edges=None, captured_at=None, frame_id=frame_id,
+                                                    require_frame_binding=True)
             failed += 1
         else:
-            frame_id = secrets.token_hex(16) if is_phone and on_phone_frame is not None else None
-            store.finish_synthetic_camera_event(event_id, edges=edges, captured_at=captured_at, frame_id=frame_id)
+            try:
+                store.finish_synthetic_camera_event(event_id, edges=edges, captured_at=captured_at, frame_id=frame_id,
+                                                    require_frame_binding=frame_id is not None)
+            except (OSError, sqlite3.Error):
+                if frame_id is None:
+                    raise
+                store.finish_synthetic_camera_event(event_id, edges=edges, captured_at=captured_at, frame_id=frame_id,
+                                                    require_frame_binding=True)
             ready += 1
             if is_phone and on_phone_image is not None:
                 try:

@@ -352,9 +352,10 @@ limit; reading the archive limit can fail independently. The periodic sampler's 
 must match the archive's explicit limit; change the archive limit separately
 while the sampler is stopped. Concurrent changes to the archive limit are not
 coordinated with a running sampler.
-When a synthetic archive is explicitly enabled, a simulated-phone movement
-event also binds a random frame ID in the same state transaction that marks
-the event ready. Its exact received synthetic PNG and prepared JPEG are then
+When a synthetic archive is explicitly enabled, claiming a simulated-phone
+movement event reserves a random frame ID in the same transaction. Marking
+the event ready finalizes that binding in a separate state transaction. Its
+exact received synthetic PNG and prepared JPEG are then
 written to the archive, not reconstructed. Event retrieval checks that binding
 and archive availability; retained events expose a frame ID and image resources,
 and the prepared-frame tool can read the JPEG after restart. A missing binding,
@@ -367,8 +368,12 @@ The two databases do not share a transaction: failure or interruption after
 the state commit can leave a ready event with an unavailable frame. The
 refresh result reports `frame_handoff_failed` for a caught archive failure;
 an abrupt process stop may prevent a report. Failure while committing the
-event/binding transaction can leave an event in `processing`; automatic
-recovery is not implemented. A JPEG passed through a custom
+event/binding transaction is retried once with the same result and reserved
+ID, without a new capture. If capture failed, no frame is created or delivered.
+A repeated failure, crash, or hung worker can
+still leave an event in `processing`; automatic recovery after a crash is not
+implemented. Schema-creation failure while claiming rolls back the claim before
+any frame is generated. A JPEG passed through a custom
 synthetic capture callback is not archived in this PNG-only experiment and
 reports a handoff failure. Archive mode does not also retain JPEGs in the
 legacy event-image cache. With no archive enabled, no binding schema is

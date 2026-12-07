@@ -24,6 +24,11 @@ user database, or configuration is accessed by this research.
   not assume that a request always creates an independent new turn. It rejects
   a request combining `toolOutput` with nonempty `input`; the two cannot be
   combined in one `turn/start` request on this source version.
+- An [upstream feature request for idle-only turn admission](https://github.com/openai/codex/issues/38289)
+  describes why checking a thread for idleness and then calling `turn/start`
+  cannot prevent a concurrent turn from being steered. The issue describes a
+  proposed API, not proof that this installation supports one (accessed
+  2026-12-07). Do not use the proposed method without version-specific verification.
 - A [third-party provider report](https://github.com/openai/codex/issues/42067)
   describes rejection of standalone tool output without a `call_id` in a
   different Codex version and provider. This is a reported compatibility risk,

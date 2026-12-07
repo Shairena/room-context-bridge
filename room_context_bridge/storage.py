@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -183,7 +184,17 @@ class StateStore:
             connection.commit()
         return True
 
-    def claim_synthetic_camera_event(self) -> tuple[int, RoomState] | None:
+    @staticmethod
+    def _ensure_synthetic_phone_binding(connection: sqlite3.Connection) -> None:
+        connection.execute("CREATE TABLE IF NOT EXISTS synthetic_phone_frame_bindings "
+                           "(history_id INTEGER PRIMARY KEY, captured_at TEXT NOT NULL, frame_id TEXT NOT NULL)")
+        connection.execute("CREATE TRIGGER IF NOT EXISTS synthetic_phone_frame_binding_cleanup "
+                           "AFTER DELETE ON synthetic_camera_events BEGIN DELETE FROM "
+                           "synthetic_phone_frame_bindings WHERE history_id=OLD.history_id; END")
+
+    def claim_synthetic_camera_event(self, *, reserve_frame: bool = False) -> tuple | None:
+        if type(reserve_frame) is not bool:
+            raise ValueError("invalid_frame_reservation")
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_events'").fetchone()
@@ -196,13 +207,21 @@ class StateStore:
             ).fetchone()
             if row is None:
                 return None
+            frame_id = None
+            if reserve_frame and row["status"] == "pending_phone":
+                self._ensure_synthetic_phone_binding(connection)
+                frame_id = secrets.token_hex(16)
+                connection.execute("INSERT INTO synthetic_phone_frame_bindings (history_id, captured_at, frame_id) "
+                                   "VALUES (?, '', ?)", (row["history_id"], frame_id))
             status = "processing_phone" if row["status"] == "pending_phone" else "processing"
             connection.execute("UPDATE synthetic_camera_events SET status=? WHERE history_id=?",
                                (status, row["history_id"]))
-            return row["history_id"], RoomState.from_dict(json.loads(row["state_json"]))
+            event = (row["history_id"], RoomState.from_dict(json.loads(row["state_json"])))
+            return (*event, frame_id) if reserve_frame else event
 
     def finish_synthetic_camera_event(self, event_id: int, *, edges: str | None,
-                                      captured_at: datetime | None, frame_id: str | None = None) -> None:
+                                      captured_at: datetime | None, frame_id: str | None = None,
+                                      require_frame_binding: bool = False) -> None:
         if edges is not None and (not isinstance(edges, str) or len(edges) > 1024
                                   or any(char not in ".#?\n" for char in edges)):
             raise ValueError("invalid synthetic edge grid")
@@ -211,13 +230,38 @@ class StateStore:
         if frame_id is not None and (not isinstance(frame_id, str) or len(frame_id) != 32
                                      or any(c not in "0123456789abcdef" for c in frame_id)):
             raise ValueError("invalid_synthetic_frame_binding")
+        if type(require_frame_binding) is not bool or (require_frame_binding and frame_id is None):
+            raise ValueError("invalid_synthetic_frame_binding")
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute("SELECT status FROM synthetic_camera_events WHERE history_id=?", (event_id,)).fetchone()
+            row = connection.execute("SELECT status, captured_at, edges FROM synthetic_camera_events WHERE history_id=?", (event_id,)).fetchone()
+            binding = None
+            if require_frame_binding:
+                binding = connection.execute("SELECT frame_id, captured_at FROM synthetic_phone_frame_bindings "
+                                             "WHERE history_id=?", (event_id,)).fetchone()
+                expected_time = _timestamp(captured_at) if captured_at else None
+                if (row is not None and row["status"] == "ready_phone" and binding is not None
+                        and binding["frame_id"] == frame_id and binding["captured_at"] == expected_time
+                        and row["captured_at"] == expected_time and row["edges"] == edges):
+                    return
+                if (row is not None and row["status"] == "failed_phone" and binding is not None
+                        and binding["frame_id"] == frame_id and binding["captured_at"] == "failed"
+                        and row["captured_at"] is None and row["edges"] is None and edges is None):
+                    return
+                if binding is None or binding["frame_id"] != frame_id or binding["captured_at"] != "":
+                    raise ValueError("synthetic_frame_reservation_lost")
+            elif row is not None and row["status"] == "processing_phone":
+                exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                            "AND name='synthetic_phone_frame_bindings'").fetchone()
+                reserved = (connection.execute("SELECT 1 FROM synthetic_phone_frame_bindings "
+                                               "WHERE history_id=? AND captured_at=''", (event_id,)).fetchone()
+                            if exists else None)
+                if reserved is not None:
+                    raise ValueError("synthetic_frame_reservation_required")
             if row is None or row["status"] not in {"processing", "processing_phone"}:
                 raise ValueError("camera event is not processing")
             suffix = "_phone" if row["status"] == "processing_phone" else ""
-            if frame_id is not None and (suffix != "_phone" or captured_at is None):
+            if frame_id is not None and (suffix != "_phone" or (captured_at is None and not require_frame_binding)):
                 raise ValueError("invalid_synthetic_frame_binding")
             cursor = connection.execute(
                 "UPDATE synthetic_camera_events SET status=?, captured_at=?, edges=? "
@@ -228,13 +272,16 @@ class StateStore:
             if cursor.rowcount != 1:
                 raise ValueError("camera event is not processing")
             if frame_id is not None:
-                connection.execute("CREATE TABLE IF NOT EXISTS synthetic_phone_frame_bindings "
-                                   "(history_id INTEGER PRIMARY KEY, captured_at TEXT NOT NULL, frame_id TEXT NOT NULL)")
-                connection.execute("CREATE TRIGGER IF NOT EXISTS synthetic_phone_frame_binding_cleanup "
-                                   "AFTER DELETE ON synthetic_camera_events BEGIN DELETE FROM "
-                                   "synthetic_phone_frame_bindings WHERE history_id=OLD.history_id; END")
-                connection.execute("INSERT INTO synthetic_phone_frame_bindings (history_id, captured_at, frame_id) "
-                                   "VALUES (?, ?, ?)", (event_id, _timestamp(captured_at), frame_id))
+                if require_frame_binding and captured_at is None:
+                    connection.execute("UPDATE synthetic_phone_frame_bindings SET captured_at='failed' "
+                                       "WHERE history_id=? AND frame_id=?", (event_id, frame_id))
+                elif require_frame_binding:
+                    connection.execute("UPDATE synthetic_phone_frame_bindings SET captured_at=? "
+                                       "WHERE history_id=? AND frame_id=?", (_timestamp(captured_at), event_id, frame_id))
+                else:
+                    self._ensure_synthetic_phone_binding(connection)
+                    connection.execute("INSERT INTO synthetic_phone_frame_bindings (history_id, captured_at, frame_id) "
+                                       "VALUES (?, ?, ?)", (event_id, _timestamp(captured_at), frame_id))
 
     def next_synthetic_camera_event(self, session_id: str, *, is_new_session: bool, current_state: RoomState) -> dict | None:
         self.validate_session_id(session_id)

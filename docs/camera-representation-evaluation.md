@@ -128,3 +128,22 @@ The child exited successfully. Peak working set is a process-lifetime resident
 peak, not an isolated function allocation; the parent's fixture generation is
 excluded. This one low-entropy fixture is not a worst case for the 20-MiB input
 limit, a universal memory bound, or evidence about a real phone.
+
+## Image Tokens And Compression
+
+The OpenAI API's [vision guide](https://developers.openai.com/api/docs/guides/images-vision)
+and [image cost calculator](https://developers.openai.com/api/docs/guides/image-cost-calculator)
+(accessed 2026-12-07) describe model- and detail-specific preprocessing. Some
+models charge according to 32-by-32-pixel patches after resizing; others use
+different fixed or tiled rules. The guide explicitly notes that `low` detail
+does not always use fewer tokens than `high` for every model. JPEG quality and
+encoded byte count therefore cannot, by themselves, establish token savings.
+
+For example, a 512-by-384 image covers 192 such patches before any
+model-specific multiplier, but that is not a token quote for an unspecified
+model. These are API rules, not a measured cost or guarantee for a Codex
+subscription, an MCP client, another provider or a local model. The current
+512-pixel/JPEG-70 setting remains a working starting point, not an optimized
+choice. Evaluating scene comprehension and missed details requires a vision
+model and representative permitted images; no real photos or model calls
+were used for this note.
