@@ -111,7 +111,7 @@ default, does not start a model turn, and is not authorized for real photos.
 Independent review passed 31/31 on `c8dbb7d`, then 2/2 on `e1ee8b2` and
 2/2 on `537cfc3` for stream replacement and strict URL delimiters. Configuration
 ABA and memory already allocated by the MCP/JSON parser remain outside these
-guards. Installation and publication are pending.
+guards. Installed `2d1cd54` and public `1077501a` share tree `be73fa14`.
 
 The synthetic event path reserves a frame ID while claiming
 the event, before frame generation. Claim and reservation roll back together if
@@ -345,8 +345,8 @@ device or model.
 
 ## Next
 
-Integrate the verified opt-in synthetic vision adapter; then develop graphical
-setup, connect description generation to an appropriate
+Verify the configured local model on a generated image once its API is
+reachable; then develop graphical setup and connect description generation to an appropriate
 vision-capable model, and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
