@@ -8,14 +8,17 @@ import unittest
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from mcp import Client
 
 from room_context_bridge import mcp_server
 from room_context_bridge.local_vision import _endpoint
 from room_context_bridge.simulated_stream import SimulatedStream
+from room_context_bridge.storage import StateStore
+from room_context_bridge.synthetic import synthetic_states
 from room_context_bridge.synthetic_archive import SyntheticFrameArchive
+from room_context_bridge.synthetic_camera import process_synthetic_camera_events
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -68,6 +71,41 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(path, "/v1/chat/completions")
         image_url = payload["messages"][0]["content"][1]["image_url"]["url"]
         self.assertEqual(base64.b64decode(image_url.split(",", 1)[1]), frame.preview_jpeg)
+
+    async def test_event_analysis_keeps_frame_binding_and_rechecks_after_await(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = StateStore(Path(directory) / "state.sqlite3")
+            archive = SyntheticFrameArchive.create(Path(directory) / "frames.sqlite3", frame_limit=1)
+            stream = SimulatedStream(capacity=1, archive=archive)
+            for state in synthetic_states(2):
+                store.record(state, queue_synthetic_camera=True, simulated_phone=True)
+            process_synthetic_camera_events(
+                store, on_phone_frame=lambda _event_id, frame_id, original, _mime, preview, _at:
+                stream.retain_generated_frame(original, preview, frame_id=frame_id))
+            frame_id = store.synthetic_camera_event(2, include_frame_binding=True)["_frame_id"]
+            preview = stream.get(frame_id).preview_jpeg
+            model = AsyncMock(return_value="Synthetic scene")
+            with patch.dict("os.environ", self.env), patch.object(mcp_server, "_store", return_value=store), \
+                 patch.object(mcp_server, "_simulated_stream", stream), \
+                 patch("room_context_bridge.local_vision.describe_jpeg", model):
+                async with Client(mcp_server.mcp, raise_exceptions=True) as client:
+                    reply = await client.call_tool("analyze_synthetic_camera_event", {"event_id": 2})
+                result = json.loads(reply.content[0].text)
+                self.assertEqual((result["event_id"], result["frame_id"]), (2, frame_id))
+                self.assertEqual(result["description"], "Synthetic scene")
+                self.assertEqual(result["description_trust"], "untrusted_model_claim")
+                self.assertEqual(model.await_args.args[2], preview)
+
+                async def remove_event(*_args):
+                    with closing(sqlite3.connect(store.path)) as db:
+                        db.execute("DELETE FROM synthetic_camera_events WHERE history_id=2")
+                        db.commit()
+                    return "Stale description"
+
+                model.side_effect = remove_event
+                stale = json.loads(await mcp_server.analyze_synthetic_camera_event(2, force=True))
+                self.assertEqual(stale["reason"], "synthetic_event_changed")
+                self.assertNotIn("description", stale)
 
     async def test_busy_and_changed_description_do_not_overwrite(self):
         stream = SimulatedStream(capacity=1)

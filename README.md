@@ -338,6 +338,13 @@ synchronous library setup or cleanup is not a hard-bounded process deadline.
 It sends no API credentials; an endpoint that
 requires authentication is not supported. Plain HTTP is not encrypted, and a
 private IP is not proof that the server or its downstream processing is local.
+`analyze_synthetic_camera_event(event_id)` is an explicit event-based route to
+the same analysis, requiring an opted-in synthetic archive and a ready simulated
+phone event. It rechecks the event binding and retained frame after analysis;
+the state and archive reads are separate and may change afterwards. A frame's
+description may be saved even if the event disappears during the request, but
+the tool then does not return it as belonging to that event. This does not
+automatically deliver late descriptions or start a model turn.
 Use only a trusted endpoint and generated images; real camera use requires a
 separate privacy and transport review.
 

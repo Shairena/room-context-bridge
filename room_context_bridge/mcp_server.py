@@ -249,6 +249,10 @@ def describe_simulated_stream_frame(frame_id: str, description: str) -> str:
 @mcp.tool()
 async def analyze_simulated_stream_frame(frame_id: str, *, force: bool = False) -> str:
     """Send a retained synthetic preview to the explicitly configured local vision API."""
+    return await _analyze_simulated_stream_frame(frame_id, force=force)
+
+
+async def _analyze_simulated_stream_frame(frame_id: str, *, force: bool, expected_stream=None) -> str:
     if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
             or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
             or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
@@ -261,6 +265,8 @@ async def analyze_simulated_stream_frame(frame_id: str, *, force: bool = False) 
     try:
         from .local_vision import describe_jpeg
         stream = _simulated_stream
+        if expected_stream is not None and stream is not expected_stream:
+            return json.dumps({"available": False, "reason": "local_vision_settings_changed"})
         base_url = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "")
         model = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "")
         frame = stream.get(frame_id)
@@ -290,6 +296,42 @@ async def analyze_simulated_stream_frame(frame_id: str, *, force: bool = False) 
         return json.dumps({"available": False, "reason": reason})
     finally:
         _vision_lock.release()
+
+
+@mcp.tool()
+async def analyze_synthetic_camera_event(event_id: int, *, force: bool = False) -> str:
+    """Explicitly describe the retained synthetic frame for a movement event."""
+    if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
+            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
+            or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
+        return json.dumps({"available": False, "reason": "local_vision_disabled"})
+    if type(event_id) is not int or event_id < 1 or type(force) is not bool:
+        return json.dumps({"available": False, "reason": "synthetic_event_unavailable"})
+    stream = _simulated_stream
+    if not stream.archive_enabled:
+        return json.dumps({"available": False, "reason": "synthetic_archive_required"})
+    try:
+        store = _store()
+        event = store.synthetic_camera_event(event_id, include_frame_binding=True) if store else None
+        if not event or event["status"] != "ready" or event["camera_source"] != "simulated_phone" or not event.get("_frame_id"):
+            return json.dumps({"available": False, "reason": "synthetic_event_unavailable"})
+        frame_id, captured_at = event["_frame_id"], event["captured_at"]
+        result = json.loads(await _analyze_simulated_stream_frame(frame_id, force=force, expected_stream=stream))
+        if not result.get("available"):
+            return json.dumps(result, ensure_ascii=False)
+        current = store.synthetic_camera_event(event_id, include_frame_binding=True)
+        if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
+                or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
+                or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"
+                or _simulated_stream is not stream or not current
+                or current["status"] != "ready" or current["camera_source"] != "simulated_phone"
+                or current.get("_frame_id") != frame_id or current["captured_at"] != captured_at
+                or not any(item["frame_id"] == frame_id for item in stream.catalog())):
+            return json.dumps({"available": False, "reason": "synthetic_event_changed"})
+        result.update(event_id=event_id, frame_id=frame_id, physical_frame_match="unknown")
+        return json.dumps(result, ensure_ascii=False)
+    except (OSError, sqlite3.Error, ValueError):
+        return json.dumps({"available": False, "reason": "synthetic_event_unavailable"})
 
 
 @mcp.tool(structured_output=False)

@@ -101,6 +101,11 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An event-ID-based explicit synthetic vision route is under review. It joins a
+ready event to its retained archive frame, analyzes the preview and rechecks
+the binding before returning a text description. This does not automatically
+deliver descriptions or prove Qwen, model delivery, or real-camera behavior.
+
 The event metadata text-only option was installed at `b865d74` and published at
 `12e5e257` (tree `1fc6c4e6`). One local focused test passed; an independent
 source-only review found no scoped issue. It retrieves a retained synthetic
