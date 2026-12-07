@@ -283,9 +283,12 @@ class StateStore:
                     connection.execute("INSERT INTO synthetic_phone_frame_bindings (history_id, captured_at, frame_id) "
                                        "VALUES (?, ?, ?)", (event_id, _timestamp(captured_at), frame_id))
 
-    def next_synthetic_camera_event(self, session_id: str, *, is_new_session: bool, current_state: RoomState) -> dict | None:
+    def next_synthetic_camera_event(self, session_id: str, *, is_new_session: bool, current_state: RoomState,
+                                    include_frame_binding: bool = False) -> dict | None:
         self.validate_session_id(session_id)
         with self._connection() as connection:
+            if include_frame_binding:
+                connection.execute("BEGIN")
             exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_events'").fetchone()
             if not exists:
                 return None
@@ -311,6 +314,13 @@ class StateStore:
                 return None
             event = dict(row)
             event["status"], event["camera_source"] = _camera_status(event["status"])
+            if include_frame_binding:
+                binding_exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                                    "AND name='synthetic_phone_frame_bindings'").fetchone()
+                binding = (connection.execute("SELECT frame_id FROM synthetic_phone_frame_bindings "
+                                              "WHERE history_id=? AND captured_at=?", (event["history_id"], event["captured_at"])).fetchone()
+                           if binding_exists and event["status"] == "ready" and event["camera_source"] == "simulated_phone" else None)
+                event["_frame_id"] = binding["frame_id"] if binding is not None else None
             state = RoomState.from_dict(json.loads(event.pop("state_json")))
             event["frame_key_vs_current"] = _frame_relation(state, current_state)
             event["trigger"] = {"x_m": state.pose.x_m, "y_m": state.pose.y_m,

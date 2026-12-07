@@ -6,7 +6,7 @@ import signal
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from room_context_bridge.cli import main
 
@@ -79,6 +79,40 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(main(_ARGS), 2)
             run.assert_not_called()
             self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_synthetic_description_options_are_explicit(self):
+        with patch("room_context_bridge.cli.StateStore") as store, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main(_ARGS + ["--include-synthetic-descriptions"])
+            store.assert_not_called()
+        env = {**_SOURCE, "ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone"}
+        fake_stream = MagicMock(archive_enabled=True)
+        fake_store = MagicMock()
+        bridge = AsyncMock(return_value={"state": "stopped"})
+        with patch.dict(os.environ, env, clear=True), patch("room_context_bridge.cli.StateStore", return_value=fake_store), \
+             patch("room_context_bridge.mcp_server.configure_synthetic_archive") as configure, \
+             patch("room_context_bridge.mcp_server._simulated_stream", fake_stream), \
+             patch("room_context_bridge.proxy_bridge.run_proxy_bridge", bridge), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(_ARGS + ["--synthetic-archive", "synthetic.sqlite3",
+                                          "--include-synthetic-descriptions", "--include-synthetic-image-links",
+                                          "--auto-synthetic-vision", "--synthetic-frame-limit", "3",
+                                          "--synthetic-vision-interval", "45"]), 0)
+        configure.assert_called_once_with("synthetic.sqlite3", frame_limit=3)
+        self.assertIs(bridge.await_args.kwargs["late_descriptions"].store, fake_store)
+        self.assertIs(bridge.await_args.kwargs["late_descriptions"]._include_image_links, True)
+        self.assertIs(bridge.await_args.kwargs["auto_synthetic_vision"], True)
+        self.assertEqual(bridge.await_args.kwargs["synthetic_vision_interval"], 45)
+
+    def test_cancelled_key_prompt_does_not_open_archive_or_store(self):
+        env = {**_SOURCE, "ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone"}
+        with patch.dict(os.environ, env, clear=True), patch("room_context_bridge.cli.StateStore") as store, \
+             patch("room_context_bridge.mcp_server.configure_synthetic_archive") as configure, \
+             patch("room_context_bridge.mcp_server.prompt_vision_session_key", return_value=False), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(_ARGS + ["--synthetic-archive", "synthetic.sqlite3",
+                                          "--auto-synthetic-vision", "--prompt-vision-key"]), 2)
+        store.assert_not_called()
+        configure.assert_not_called()
 
 
 if __name__ == "__main__":

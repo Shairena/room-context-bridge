@@ -13,7 +13,7 @@ from .storage import StateStore, default_database_path
 
 
 def prepare_hook_output(
-    event: dict[str, Any], store: StateStore
+    event: dict[str, Any], store: StateStore, *, camera_binding: dict | None = None
 ) -> tuple[dict[str, Any] | None, tuple[str, str, str, tuple[str, int] | None] | None]:
     event_name = event.get("hook_event_name")
     session_id = event.get("session_id")
@@ -31,7 +31,9 @@ def prepare_hook_output(
     fingerprint = state.fingerprint()
     map_fingerprint = state.map_fingerprint()
     previous = store.last_hook_fingerprints(session_id)
-    camera = store.next_synthetic_camera_event(session_id, is_new_session=previous is None, current_state=state)
+    camera = store.next_synthetic_camera_event(session_id, is_new_session=previous is None, current_state=state,
+                                               include_frame_binding=camera_binding is not None)
+    frame_id = camera.pop("_frame_id", None) if camera is not None else None
     delivery_fingerprint = fingerprint
     camera_text = None
     if camera is not None:
@@ -89,6 +91,9 @@ def prepare_hook_output(
         action = ("complete_deferred" if camera["is_deferred"] else
                   "deferred" if camera["status"] in {"pending", "processing"} else "delivered")
         camera_action = (action, camera["history_id"])
+        if (camera_binding is not None and action in {"delivered", "complete_deferred"}
+                and camera["status"] == "ready" and camera["camera_source"] == "simulated_phone" and frame_id):
+            camera_binding.update(event_id=camera["history_id"], frame_id=frame_id, captured_at=camera["captured_at"])
     if camera is not None and previous is None and not camera_emitted:
         camera_action = ("baseline", max(0, camera["history_id"] - 1))
     output = {

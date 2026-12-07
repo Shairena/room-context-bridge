@@ -192,7 +192,10 @@ class AppServerSmokeTests(unittest.IsolatedAsyncioTestCase):
 
                     self.addCleanup(clear_test_frames)
                     args = SimpleNamespace(codex_exe=exe, socket=sock_path, thread=thread_id,
-                                           interval=0.01, include_synthetic_image=True)
+                                           interval=0.01, include_synthetic_image=True, synthetic_archive=None,
+                                           synthetic_frame_limit=None, include_synthetic_descriptions=False,
+                                           include_synthetic_image_links=False, auto_synthetic_vision=False,
+                                           synthetic_vision_interval=30, prompt_vision_key=False)
                     result = await asyncio.wait_for(run_cli(args), 20)
                     retained = mcp_server.get_simulated_phone_frame(2)
                     self.assertEqual(json.loads(retained[0].text)["event_id"], 2)

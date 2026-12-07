@@ -101,6 +101,33 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An opt-in session-only API-key dialog and authenticated synthetic vision path
+were independently checked: 42/42 targeted tests at `d1366e2`, then a 1/1
+focused encoded-echo check at `663d77a`. The key is not intentionally stored in project files or exposed as an
+MCP tool; non-loopback HTTP needs explicit confirmation for each process. The
+endpoint receives the key, can encode it in untrusted output, and must be
+trusted; the common-echo filter is not a general defense. Local process memory
+is not a secure vault. A reported incomplete response is rejected. Installation
+and a real authenticated program-path test remain pending.
+
+After the user enabled vision on the existing configured model route, two
+user-authorized one-off direct API probes used locally generated images and a
+key entered in a temporary masked dialog. The first response ended mid-sentence;
+its finish reason was not recorded. With a larger cap the second response
+correctly described a blue triangle and red square, with `finish_reason=stop`,
+231 prompt and 73 completion tokens. This was not the program's authenticated
+path, did not use a real photo, and the key was not intentionally saved.
+
+Late synthetic descriptions were connected to the explicit injection loop
+and launcher. A per-run bounded tracker pins the event/frame binding from the
+movement snapshot, then sends untrusted text only after a confirmed movement
+receipt. Unknown receipts stop without a blind retry. Independent gate `1b50346`
+passed 67/67; a separate binding-replacement probe refused to send a mismatched
+frame. The README-only child `3788c6b` received source review. Installation is
+pending. This path
+uses separate state/archive reads and has no restart recovery or live-delivery
+claim.
+
 On 2026-12-07 official Qwen3-VL-2B Q4_K_M plus Q8_0 vision projector correctly
 described two generated shape images through an isolated CPU-only Ollama server.
 On this host a fresh request took about 61 s after loading; the former 60 s

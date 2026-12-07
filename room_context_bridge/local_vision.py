@@ -18,6 +18,23 @@ _MAX_IMAGE_BYTES = 1024 * 1024
 _TIMEOUT_SECONDS = 120
 
 
+def validate_api_key(api_key: str) -> None:
+    if (not isinstance(api_key, str) or not 1 <= len(api_key) <= 1024
+            or any(ord(char) < 33 or ord(char) > 126 for char in api_key)):
+        raise ValueError("local_vision_key_invalid")
+
+
+def _contains_key_echo(text: str, api_key: str) -> bool:
+    raw = api_key.encode("ascii")
+    standard = base64.b64encode(raw).decode("ascii")
+    urlsafe = base64.urlsafe_b64encode(raw).decode("ascii")
+    hex_key = raw.hex()
+    encoded = {api_key, standard, standard.rstrip("="), urlsafe, urlsafe.rstrip("="),
+               hex_key, hex_key.upper(), "".join(f"%{byte:02X}" for byte in raw),
+               "".join(f"%{byte:02x}" for byte in raw)}
+    return any(value in text for value in encoded)
+
+
 def _endpoint(base_url: str, model: str) -> str:
     if not isinstance(base_url, str) or len(base_url) > 2048 or not isinstance(model, str) or not 1 <= len(model) <= 128:
         raise ValueError("local_vision_configuration_invalid")
@@ -39,19 +56,23 @@ def _endpoint(base_url: str, model: str) -> str:
     return base_url.rstrip("/") + "/chat/completions"
 
 
-async def describe_jpeg(base_url: str, model: str, jpeg: bytes) -> str:
+async def describe_jpeg(base_url: str, model: str, jpeg: bytes, *, api_key: str | None = None) -> str:
     """Ask only the supplied local endpoint; the returned text is unverified."""
     url = _endpoint(base_url, model)
     if not isinstance(jpeg, bytes) or not 0 < len(jpeg) <= _MAX_IMAGE_BYTES:
         raise ValueError("local_vision_image_invalid")
-    payload = {"model": model, "stream": False, "max_tokens": 128, "messages": [{"role": "user", "content": [
+    headers = {"Accept-Encoding": "identity"}
+    if api_key is not None:
+        validate_api_key(api_key)
+        headers["Authorization"] = "Bearer " + api_key
+    payload = {"model": model, "stream": False, "max_tokens": 256, "messages": [{"role": "user", "content": [
         {"type": "text", "text": "Кратко опиши только видимое на изображении по-русски, одной строкой до 100 символов. Не угадывай."},
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")}},
     ]}]}
     try:
         async with asyncio.timeout(_TIMEOUT_SECONDS):
             async with httpx2.AsyncClient(trust_env=False, follow_redirects=False, timeout=_TIMEOUT_SECONDS) as client:
-                async with client.stream("POST", url, json=payload, headers={"Accept-Encoding": "identity"}) as response:
+                async with client.stream("POST", url, json=payload, headers=headers) as response:
                     if response.status_code != 200:
                         raise ValueError(f"local_vision_http_{response.status_code}")
                     if response.headers.get("content-encoding", "identity").lower() != "identity":
@@ -62,10 +83,17 @@ async def describe_jpeg(base_url: str, model: str, jpeg: bytes) -> str:
                             raise ValueError("local_vision_response_invalid")
                         body.extend(chunk)
         result = json.loads(body)
-        text = result["choices"][0]["message"]["content"]
+        choice = result["choices"][0]
+        if not isinstance(choice, dict):
+            raise ValueError
+        if choice.get("finish_reason") not in (None, "stop"):
+            raise ValueError("local_vision_response_incomplete")
+        text = choice["message"]["content"]
         if not isinstance(text, str) or "<think" in text.lower() or "</think" in text.lower():
             raise ValueError
         description = " ".join(text.split())
+        if api_key is not None and _contains_key_echo(description, api_key):
+            raise ValueError
         validate_description(description)
         return description
     except (TimeoutError, httpx2.TimeoutException):
@@ -74,7 +102,8 @@ async def describe_jpeg(base_url: str, model: str, jpeg: bytes) -> str:
         raise ValueError("local_vision_unreachable") from None
     except ValueError as exc:
         reason = str(exc)
-        if reason.startswith("local_vision_http_") and len(reason) == 21 and reason[-3:].isdigit():
+        if (reason == "local_vision_response_incomplete"
+                or reason.startswith("local_vision_http_") and len(reason) == 21 and reason[-3:].isdigit()):
             raise ValueError(reason) from None
         raise ValueError("local_vision_request_failed") from None
     except (OSError, httpx2.HTTPError, KeyError, IndexError, TypeError, RecursionError):

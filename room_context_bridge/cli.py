@@ -31,14 +31,28 @@ async def _run(args) -> dict:
     previous_handler = signal.getsignal(signal.SIGINT)
     signal.signal(signal.SIGINT, lambda _signum, _frame: loop.call_soon_threadsafe(stop.set))
     try:
+        if args.prompt_vision_key:
+            from .mcp_server import prompt_vision_session_key
+            if not prompt_vision_session_key():
+                return {"state": "unavailable", "reason": "vision_key_cancelled"}
+        if args.synthetic_archive is not None:
+            from .mcp_server import configure_synthetic_archive
+            configure_synthetic_archive(args.synthetic_archive, frame_limit=args.synthetic_frame_limit)
+        store = StateStore()
+        late_descriptions = None
+        if args.include_synthetic_descriptions:
+            from .late_descriptions import LateSyntheticDescriptions
+            late_descriptions = LateSyntheticDescriptions(store, args.thread,
+                                                          include_image_links=args.include_synthetic_image_links)
         proxy_env = {key: os.environ[key] for key in (
             "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH", "PATHEXT", "COMSPEC",
             "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "CODEX_HOME",
         ) if key in os.environ}
         return await run_proxy_bridge(
             codex_exe=args.codex_exe, socket_path=args.socket, thread_id=args.thread,
-            store=StateStore(), stop_event=stop, interval=args.interval, env=proxy_env,
-            include_image=args.include_synthetic_image,
+            store=store, stop_event=stop, interval=args.interval, env=proxy_env,
+            include_image=args.include_synthetic_image, late_descriptions=late_descriptions,
+            auto_synthetic_vision=args.auto_synthetic_vision, synthetic_vision_interval=args.synthetic_vision_interval,
         )
     finally:
         signal.signal(signal.SIGINT, previous_handler)
@@ -53,6 +67,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--enable-configured-source", required=True, action="store_true",
                         help="allow polling the configured source; it may be a real device")
     parser.add_argument("--include-synthetic-image", action="store_true")
+    parser.add_argument("--synthetic-archive", metavar="PATH", help="explicit synthetic frame archive")
+    parser.add_argument("--synthetic-frame-limit", type=int, help="retained synthetic frames (1 to 16)")
+    parser.add_argument("--include-synthetic-descriptions", action="store_true",
+                        help="send retained synthetic descriptions to the selected chat")
+    parser.add_argument("--include-synthetic-image-links", action="store_true",
+                        help="include optional synthetic preview and original resource links")
+    parser.add_argument("--auto-synthetic-vision", action="store_true",
+                        help="start automatic analysis of future synthetic frames")
+    parser.add_argument("--prompt-vision-key", action="store_true",
+                        help="ask locally for a session-only vision API key")
+    parser.add_argument("--synthetic-vision-interval", type=_interval, default=30,
+                        help="minimum seconds between synthetic vision starts")
     args = parser.parse_args(argv)
     if not args.codex_exe.strip() or not args.socket.strip() or not args.thread.strip():
         parser.error("explicit executable, socket and thread are required")
@@ -60,6 +86,19 @@ def main(argv: list[str] | None = None) -> int:
         StateStore.validate_session_id("inject:" + args.thread)
     except ValueError:
         parser.error("invalid thread")
+    if (args.include_synthetic_descriptions or args.auto_synthetic_vision) and not args.synthetic_archive:
+        parser.error("synthetic descriptions and vision require --synthetic-archive")
+    if args.synthetic_frame_limit is not None and (not args.synthetic_archive or not 1 <= args.synthetic_frame_limit <= 16):
+        parser.error("--synthetic-frame-limit requires an archive and must be between 1 and 16")
+    if args.synthetic_vision_interval > 86400:
+        parser.error("--synthetic-vision-interval must not exceed 86400 seconds")
+    if args.include_synthetic_image_links and not args.include_synthetic_descriptions:
+        parser.error("synthetic image links require --include-synthetic-descriptions")
+    if args.prompt_vision_key and not args.auto_synthetic_vision:
+        parser.error("--prompt-vision-key requires --auto-synthetic-vision")
+    if args.synthetic_archive is not None and (not args.synthetic_archive
+                                                or os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"):
+        parser.error("--synthetic-archive requires simulated_phone and a nonempty path")
     reason = preflight_source_configuration(os.environ)
     if reason is not None:
         if reason in {"source_not_configured", "unsupported_camera_source"}:
@@ -76,10 +115,18 @@ def main(argv: list[str] | None = None) -> int:
         print('{"state":"error","delivery":"unknown"}')
         return 4
     state = result.get("state") if isinstance(result, dict) else None
-    exits = {"stopped": 0, "unavailable": 2, "rejected": 2, "unknown": 3, "accepted_but_unmarked": 3}
+    exits = {"stopped": 0, "unavailable": 2, "rejected": 2, "unknown": 3,
+             "accepted_but_unmarked": 3, "description_queue_full": 3}
     if state not in exits:
         state = "unknown"
-    print(json.dumps({"state": state}, separators=(",", ":")))
+    summary = {"state": state}
+    if args.include_synthetic_descriptions:
+        event_id, pending = result.get("event_id"), result.get("pending_event_ids")
+        if type(event_id) is int and event_id > 0:
+            summary["event_id"] = event_id
+        if isinstance(pending, list) and len(pending) <= 16 and all(type(eid) is int and eid > 0 for eid in pending):
+            summary["pending_event_ids"] = pending
+    print(json.dumps(summary, separators=(",", ":")))
     return exits[state]
 
 

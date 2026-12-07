@@ -335,9 +335,25 @@ must be called explicitly. It accepts only literal IPv4 loopback or RFC1918
 HTTP addresses, does not use proxies or follow redirects, and bounds the image
 and streamed-response sizes. Asynchronous operations have a 120-second timeout;
 synchronous library setup or cleanup is not a hard-bounded process deadline.
-It sends no API credentials; an endpoint that
-requires authentication is not supported. Plain HTTP is not encrypted, and a
+By default it sends no API credentials. The optional `--prompt-vision-key`
+launcher or MCP-server argument opens a masked local dialog for a session-only
+Bearer key; the key is not a command argument, MCP tool argument, environment
+variable or project file. The dialog asks for confirmation before sending a key
+over non-loopback HTTP. The key is bound to the configured endpoint and model;
+changing either requires a new process and explicit entry. It stays in process
+memory until exit: local debuggers, paging, crash dumps, the server and network
+observers may still expose it. The dialog is not a secure desktop. Plain HTTP is not encrypted, and a
 private IP is not proof that the server or its downstream processing is local.
+Exact and some common encoded echoes of the key are rejected from descriptions,
+but this is not a general exfiltration defense: a malicious endpoint can encode
+the key in other ways in its response. Use a trusted endpoint. The filter can
+also reject unrelated descriptions that happen to contain a matching string.
+The command-line launcher requires `--auto-synthetic-vision` when prompting;
+the MCP server can also prompt for explicitly invoked analysis. Canceling the
+dialog aborts startup before opening the synthetic archive or state store.
+Responses with a reported non-`stop` finish reason are rejected rather than
+saved as complete descriptions; an omitted finish reason does not prove
+completeness. The 256-token output cap is a working limit, not a guarantee.
 `analyze_synthetic_camera_event(event_id)` is an explicit event-based route to
 the same analysis, requiring an opted-in synthetic archive and a ready simulated
 phone event. It rechecks the event binding and retained frame after analysis;
@@ -453,6 +469,18 @@ It sends text by default; `include_image=True` explicitly attaches available
 synthetic JPEGs. It does not discover or connect to a Desktop chat, start a
 model turn, or recover an uncertain acknowledgement across a restart. A caller
 must reconcile an uncertain result before restarting to avoid possible repeats.
+An explicitly supplied `LateSyntheticDescriptions` can deliver a later
+description for a confirmed synthetic movement as a separate text-only item.
+The event ID, frame ID and receipt timestamp are pinned with the event snapshot
+before movement delivery; the archive and state are separate reads and may
+change afterwards. Descriptions are untrusted claims, not verified observations
+or instructions. Pending events are bounded to 16 per run: pending descriptions
+do not block later ready ones; a full queue stops with event IDs instead of
+silently discarding them. Normal stop and reported errors include pending event
+IDs when present. The pending list and acknowledgements are in memory,
+so restart can lose pending items or lead to repeats after an uncertain receipt.
+An unknown or rejected description request stops the loop without retry; a
+server acknowledgement does not prove a model consumed the text.
 The supplied refresh callback must update the same store; the
 `refresh_default_store` helper checks this for the configured source. Stop
 waits for an in-flight synchronous refresh, so a stuck refresh delays stopping.
@@ -497,6 +525,31 @@ restarting. Only the caller's explicit `--include-synthetic-image` attaches a
 retained synthetic JPEG; injected content may persist in the selected chat.
 Arguments can be visible in the local process list. No Desktop socket has been
 identified or enabled by the launcher.
+
+For synthetic phone frames only, `--synthetic-archive PATH` explicitly opens or
+creates a separate bounded archive; `--synthetic-frame-limit` selects its
+retention count (1 to 16), without changing an existing archive's limit.
+`--include-synthetic-descriptions` opts in
+to sending retained text descriptions to the chosen thread; it requires that
+archive. `--auto-synthetic-vision` separately opts in to analyzing future
+synthetic movement frames and also requires the archive and the existing vision
+environment settings. `--synthetic-vision-interval` sets the minimum interval
+between analysis starts, independently of the source polling interval. Neither
+flag is enabled by default. Image delivery is
+still controlled separately by `--include-synthetic-image` and the image
+policy. Description messages contain no image links by default; the separate
+`--include-synthetic-image-links` flag requests preview and original resource
+links when the image policy allows them. With images disabled, descriptions can
+still be sent but links are omitted. Omitting links does not disable other image
+tools if the global image policy is enabled.
+Resource links are resolved by the receiving MCP server, which must separately
+open the same synthetic archive; the launcher's archive setting is not shared
+between processes. Image policy is also per process, so the receiving server
+must enforce its own policy. A link can become stale after eviction or replacement.
+The archive may be initialized before the selected thread is checked. Stopping
+the launcher clears pending worker jobs; a claimed job may finish after stop,
+but it can be lost when the process exits. No real-chat or phone delivery has
+been verified.
 
 ```powershell
 & .\.venv\Scripts\python.exe -m pip install ".[codex-attach]"

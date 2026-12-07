@@ -37,9 +37,38 @@ mcp = MCPServer(
 _simulated_frames: OrderedDict[tuple[str, int, str], bytes] = OrderedDict()
 _frames_lock = threading.Lock()
 _vision_lock = threading.Lock()
+_vision_session_credential: tuple[str, str, str] | None = None
 _MAX_SIMULATED_FRAMES = 4
 _MAX_SIMULATED_FRAME_BYTES = 1024 * 1024
 _simulated_stream = SimulatedStream()
+
+
+def prompt_vision_session_key() -> bool:
+    """Ask the local operator; never expose the credential as an MCP tool."""
+    global _vision_session_credential
+    _vision_session_credential = None
+    if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
+            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
+            or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
+        raise ValueError("local_vision_disabled")
+    from .local_vision import _endpoint, validate_api_key
+    from .vision_key_dialog import prompt_session_key
+
+    base_url = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "")
+    model = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "")
+    endpoint = _endpoint(base_url, model)
+    key = prompt_session_key(base_url, model)
+    if key is None:
+        return False
+    validate_api_key(key)
+    if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
+            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
+            or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"
+            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "") != base_url
+            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "") != model):
+        raise ValueError("local_vision_settings_changed")
+    _vision_session_credential = (endpoint, model, key)
+    return True
 
 
 def _store() -> StateStore | None:
@@ -264,23 +293,30 @@ async def _analyze_simulated_stream_frame(frame_id: str, *, force: bool, expecte
     if not _vision_lock.acquire(blocking=False):
         return json.dumps({"available": False, "reason": "local_vision_busy"})
     try:
-        from .local_vision import describe_jpeg
+        from .local_vision import _endpoint, describe_jpeg
         stream = _simulated_stream
         if expected_stream is not None and stream is not expected_stream:
             return json.dumps({"available": False, "reason": "local_vision_settings_changed"})
         base_url = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "")
         model = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "")
+        credential = _vision_session_credential
+        if credential is not None and (credential[0] != _endpoint(base_url, model) or credential[1] != model):
+            raise ValueError("local_vision_credentials_target_changed")
         frame = stream.get(frame_id)
         if frame is None:
             return json.dumps({"available": False, "reason": "simulated_frame_unavailable"})
         if frame.description is not None and not force:
             return json.dumps({"available": True, "description": frame.description,
                                "description_trust": "untrusted_caller_claim", "cached": True}, ensure_ascii=False)
-        description = await describe_jpeg(base_url, model, frame.preview_jpeg)
+        if credential is None:
+            description = await describe_jpeg(base_url, model, frame.preview_jpeg)
+        else:
+            description = await describe_jpeg(base_url, model, frame.preview_jpeg, api_key=credential[2])
         if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
                 or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
                 or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"
                 or _simulated_stream is not stream
+                or _vision_session_credential is not credential
                 or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "") != base_url
                 or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "") != model):
             return json.dumps({"available": False, "reason": "local_vision_settings_changed"})
@@ -291,7 +327,8 @@ async def _analyze_simulated_stream_frame(frame_id: str, *, force: bool, expecte
     except (OSError, sqlite3.Error, ValueError, VacuumSourceError) as exc:
         detail = str(exc)
         known = {"local_vision_configuration_invalid", "local_vision_image_invalid", "local_vision_request_failed",
-                 "local_vision_timeout", "local_vision_unreachable"}
+                 "local_vision_timeout", "local_vision_unreachable", "local_vision_credentials_target_changed",
+                 "local_vision_response_incomplete"}
         http_status = detail.startswith("local_vision_http_") and len(detail) == 21 and detail[-3:].isdigit()
         reason = detail if isinstance(exc, ValueError) and (detail in known or http_status) else "local_vision_unavailable"
         return json.dumps({"available": False, "reason": reason})
@@ -635,10 +672,29 @@ def refresh_vacuum_state() -> str:
     return json.dumps(result)
 
 
+def configure_synthetic_archive(path: str, *, frame_limit: int | None = None) -> None:
+    """Explicitly open or create a synthetic archive in this process."""
+    if not path or os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
+        raise ValueError("synthetic_archive_not_enabled")
+    if frame_limit is not None and (type(frame_limit) is not int or not 1 <= frame_limit <= 16):
+        raise ValueError("invalid_synthetic_archive_limit")
+    from .synthetic_archive import SyntheticFrameArchive
+    try:
+        archive = SyntheticFrameArchive.create(path, frame_limit=frame_limit or 4)
+    except FileExistsError:
+        archive = SyntheticFrameArchive(path)
+    limit = archive.get_limit()
+    if frame_limit is not None and frame_limit != limit:
+        raise ValueError("synthetic_archive_limit_mismatch")
+    global _simulated_stream
+    _simulated_stream = SimulatedStream(capacity=limit, archive=archive)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Room context MCP server")
     parser.add_argument("--synthetic-archive", metavar="PATH", help="explicit synthetic frame archive")
     parser.add_argument("--frame-limit", type=int, help="synthetic archive frame limit (1 to 16)")
+    parser.add_argument("--prompt-vision-key", action="store_true", help="ask locally for a session-only vision API key")
     args = parser.parse_args(argv)
     if args.synthetic_archive is None:
         if args.frame_limit is not None:
@@ -648,18 +704,20 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--synthetic-archive requires simulated_phone and a nonempty path")
         if args.frame_limit is not None and not 1 <= args.frame_limit <= 16:
             parser.error("--frame-limit must be between 1 and 16")
-        from .synthetic_archive import SyntheticFrameArchive
+    if args.prompt_vision_key:
         try:
-            try:
-                archive = SyntheticFrameArchive.create(args.synthetic_archive, frame_limit=args.frame_limit or 4)
-            except FileExistsError:
-                archive = SyntheticFrameArchive(args.synthetic_archive)
-            limit = archive.get_limit()
-            if args.frame_limit is not None and args.frame_limit != limit:
+            if not prompt_vision_session_key():
+                parser.error("vision API key entry cancelled")
+        except Exception:
+            parser.error("vision API key entry unavailable")
+    if args.synthetic_archive is not None:
+        try:
+            configure_synthetic_archive(args.synthetic_archive, frame_limit=args.frame_limit)
+        except ValueError as exc:
+            if str(exc) == "synthetic_archive_limit_mismatch":
                 parser.error("archive frame limit differs; no limit was changed")
-            global _simulated_stream
-            _simulated_stream = SimulatedStream(capacity=limit, archive=archive)
-        except (OSError, sqlite3.Error, ValueError):
+            parser.error("synthetic archive could not be opened or created")
+        except (OSError, sqlite3.Error):
             parser.error("synthetic archive could not be opened or created")
     mcp.run()
 

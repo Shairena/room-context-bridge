@@ -14,6 +14,14 @@ _FRAME_ACTIONS = {"delivered", "complete_deferred"}
 _MAX_FRAME_BYTES = 1024 * 1024
 
 
+def _receipt_state(response) -> str:
+    if not isinstance(response, dict) or ("error" in response and "result" in response):
+        return "unknown"
+    if "error" in response:
+        return "rejected" if isinstance(response["error"], dict) else "unknown"
+    return "injected" if response.get("result") == {} else "unknown"
+
+
 def lookup_simulated_phone_frame(store, event_id: int):
     """Use the MCP process cache only when it belongs to this store."""
     from .mcp_server import get_simulated_phone_frame
@@ -55,7 +63,7 @@ def _frame_parts(parts, event_id: int) -> list[dict]:
 
 async def inject_room_update(rpc, store, *, thread_id: str, event_name: str,
                              session_id: str, frame_lookup=lookup_simulated_phone_frame,
-                             include_image: bool = False) -> dict:
+                             include_image: bool = False, include_description_binding: bool = False) -> dict:
     """Inject once; the caller must not automatically retry an unknown outcome.
 
     The caller supplies an initialized, dedicated RPC connection that matches
@@ -67,10 +75,13 @@ async def inject_room_update(rpc, store, *, thread_id: str, event_name: str,
         raise ValueError("thread_id_required")
     if type(include_image) is not bool:
         raise ValueError("invalid_image_option")
+    if type(include_description_binding) is not bool:
+        raise ValueError("invalid_description_option")
     if event_name not in {"SessionStart", "UserPromptSubmit"}:
         raise ValueError("unsupported_event")
+    binding = {} if include_description_binding else None
     output, delivery = prepare_hook_output(
-        {"hook_event_name": event_name, "session_id": session_id}, store)
+        {"hook_event_name": event_name, "session_id": session_id}, store, camera_binding=binding)
     if output is None:
         return {"state": "no_op"}
     content = [{"type": "input_text", "text": output["hookSpecificOutput"]["additionalContext"]}]
@@ -93,16 +104,14 @@ async def inject_room_update(rpc, store, *, thread_id: str, event_name: str,
         response = await rpc.request("thread/inject_items", params)
     except Exception:
         return {"state": "unknown", "event_id": event_id}
-    if not isinstance(response, dict) or ("error" in response and "result" in response):
-        return {"state": "unknown", "event_id": event_id}
-    if "error" in response and isinstance(response["error"], dict):
-        return {"state": "rejected", "event_id": event_id}
-    if "error" in response:
-        return {"state": "unknown", "event_id": event_id}
-    if response.get("result") != {}:
-        return {"state": "unknown", "event_id": event_id}
+    state = _receipt_state(response)
+    if state != "injected":
+        return {"state": state, "event_id": event_id}
     try:
         store.mark_hook_emitted(*delivery)
     except Exception:
         return {"state": "accepted_but_unmarked", "event_id": event_id}
-    return {"state": "injected", "event_id": event_id}
+    result = {"state": "injected", "event_id": event_id}
+    if include_description_binding:
+        result["description_binding"] = binding or None
+    return result

@@ -25,9 +25,13 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers["Content-Length"])
         self.server.requests.append((self.path, json.loads(self.rfile.read(length))))
+        self.server.authorizations.append(self.headers.get("Authorization"))
         self.server.started.set()
         self.server.release.wait(15)
-        data = json.dumps({"choices": [{"message": {"content": "Синий квадрат"}}]}, ensure_ascii=False).encode()
+        choice = {"message": {"content": self.server.content}}
+        if self.server.finish_reason is not None:
+            choice["finish_reason"] = self.server.finish_reason
+        data = json.dumps({"choices": [choice]}, ensure_ascii=False).encode()
         self.send_response(self.server.status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -42,6 +46,9 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self.server.requests = []
+        self.server.authorizations = []
+        self.server.content = "Синий квадрат"
+        self.server.finish_reason = None
         self.server.status = 200
         self.server.started, self.server.release = threading.Event(), threading.Event()
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -67,6 +74,7 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
                 reply = await client.call_tool("analyze_simulated_stream_frame", {"frame_id": frame.frame_id})
                 self.assertTrue(json.loads(reply.content[0].text)["cached"])
         self.assertEqual(len(self.server.requests), 1)
+        self.assertEqual(self.server.authorizations, [None])
         path, payload = self.server.requests[0]
         self.assertEqual(path, "/v1/chat/completions")
         image_url = payload["messages"][0]["content"][1]["image_url"]["url"]
@@ -169,6 +177,86 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["reason"], "local_vision_http_400")
         self.assertNotIn("Синий квадрат", json.dumps(result, ensure_ascii=False))
         self.assertIsNone(stream.get(frame.frame_id).description)
+
+    async def test_session_key_is_bound_to_target_and_not_returned(self):
+        self.server.release.set()
+        stream = SimulatedStream()
+        frame = stream.capture()
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream), \
+             patch.object(mcp_server, "_vision_session_credential", None), \
+             patch("room_context_bridge.vision_key_dialog.prompt_session_key", return_value="dummy-secret"):
+            self.assertTrue(mcp_server.prompt_vision_session_key())
+            result = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+            self.assertEqual(result["description"], "Синий квадрат")
+            self.assertNotIn("dummy-secret", json.dumps(result))
+            self.assertEqual(self.server.authorizations, ["Bearer dummy-secret"])
+            self.assertEqual(self.server.requests[0][1]["max_tokens"], 256)
+            with patch.dict("os.environ", {"ROOM_CONTEXT_SYNTHETIC_VISION_MODEL": "other-model"}):
+                changed = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id, force=True))
+            self.assertEqual(changed["reason"], "local_vision_credentials_target_changed")
+            self.assertEqual(len(self.server.requests), 1)
+
+    async def test_incomplete_or_secret_echo_is_not_saved(self):
+        self.server.release.set()
+        stream = SimulatedStream()
+        frame = stream.capture()
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream), \
+             patch.object(mcp_server, "_vision_session_credential", None), \
+             patch("room_context_bridge.vision_key_dialog.prompt_session_key", return_value="dummy-secret"):
+            self.assertTrue(mcp_server.prompt_vision_session_key())
+            self.server.finish_reason = "length"
+            result = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+            self.assertEqual(result["reason"], "local_vision_response_incomplete")
+            self.assertIsNone(stream.get(frame.frame_id).description)
+            self.server.finish_reason = "stop"
+            self.server.content = "dummy-secret"
+            result = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+            self.assertEqual(result["reason"], "local_vision_request_failed")
+            self.assertNotIn("dummy-secret", json.dumps(result))
+            self.assertIsNone(stream.get(frame.frame_id).description)
+
+    async def test_cancelled_key_entry_does_not_keep_previous_key(self):
+        with patch.dict("os.environ", self.env), \
+             patch.object(mcp_server, "_vision_session_credential", ("old", "old", "dummy-secret")), \
+             patch("room_context_bridge.vision_key_dialog.prompt_session_key", return_value=None):
+            self.assertFalse(mcp_server.prompt_vision_session_key())
+            self.assertIsNone(mcp_server._vision_session_credential)
+
+    async def test_encoded_key_echo_is_not_saved(self):
+        self.server.release.set()
+        stream = SimulatedStream()
+        frame = stream.capture()
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream), \
+             patch.object(mcp_server, "_vision_session_credential", None), \
+             patch("room_context_bridge.vision_key_dialog.prompt_session_key", return_value="dummy-secret"):
+            self.assertTrue(mcp_server.prompt_vision_session_key())
+            self.server.finish_reason = "stop"
+            for encoded in (base64.b64encode(b"dummy-secret").decode(), b"dummy-secret".hex()):
+                self.server.content = encoded
+                result = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+                self.assertEqual(result["reason"], "local_vision_request_failed")
+                self.assertNotIn(encoded, json.dumps(result))
+                self.assertIsNone(stream.get(frame.frame_id).description)
+
+    async def test_settings_change_during_prompt_does_not_store_key(self):
+        def change_settings(*_args):
+            import os
+            os.environ["ROOM_CONTEXT_SYNTHETIC_VISION_MODEL"] = "other-model"
+            return "dummy-secret"
+
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_vision_session_credential", None), \
+             patch("room_context_bridge.vision_key_dialog.prompt_session_key", side_effect=change_settings):
+            with self.assertRaisesRegex(ValueError, "local_vision_settings_changed"):
+                mcp_server.prompt_vision_session_key()
+            self.assertIsNone(mcp_server._vision_session_credential)
+
+    async def test_invalid_key_never_reaches_network(self):
+        from room_context_bridge.local_vision import describe_jpeg
+
+        with self.assertRaisesRegex(ValueError, "local_vision_key_invalid"):
+            await describe_jpeg(self.env["ROOM_CONTEXT_SYNTHETIC_VISION_URL"], "synthetic-model", b"jpeg",
+                                api_key="bad\r\nheader")
+        self.assertEqual(self.server.requests, [])
 
     def test_archive_description_compare_and_set(self):
         with tempfile.TemporaryDirectory() as directory:

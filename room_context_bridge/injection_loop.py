@@ -12,7 +12,8 @@ from .storage import StateStore
 
 async def run_injection_loop(*, rpc, store: StateStore, thread_id: str,
                              stop_event: asyncio.Event, interval: float, sync_refresh,
-                             include_image: bool = False, inject_fn=inject_room_update) -> dict:
+                             include_image: bool = False, inject_fn=inject_room_update,
+                             late_descriptions=None) -> dict:
     """Use a caller-selected connection and source; never start either one.
 
     A refresh already running in a thread may finish after stop is requested.
@@ -28,35 +29,76 @@ async def run_injection_loop(*, rpc, store: StateStore, thread_id: str,
         raise ValueError("invalid_interval")
     if type(include_image) is not bool:
         raise ValueError("invalid_image_option")
+    if late_descriptions is not None:
+        from .late_descriptions import LateSyntheticDescriptions
+        if (not isinstance(late_descriptions, LateSyntheticDescriptions)
+                or late_descriptions.store is not store or late_descriptions.thread_id != thread_id):
+            raise ValueError("description_destination_mismatch")
+
+    def finish(result: dict) -> dict:
+        if late_descriptions is not None:
+            pending = late_descriptions.pending_event_ids()
+            if pending:
+                result["pending_event_ids"] = pending
+        return result
+
     cycles = 0
     while not stop_event.is_set():
         try:
             reading = json.loads(await asyncio.to_thread(sync_refresh))
         except Exception:
-            return {"state": "unavailable", "cycles": cycles}
+            return finish({"state": "unavailable", "cycles": cycles})
         if stop_event.is_set():
-            return {"state": "stopped", "cycles": cycles}
+            return finish({"state": "stopped", "cycles": cycles})
         if not isinstance(reading, dict) or reading.get("available") is not True:
-            return {"state": "unavailable", "cycles": cycles}
+            return finish({"state": "unavailable", "cycles": cycles})
         try:
-            result = await inject_fn(rpc, store, thread_id=thread_id, session_id=session_id,
-                                     event_name="UserPromptSubmit", include_image=include_image)
+            options = {"thread_id": thread_id, "session_id": session_id,
+                       "event_name": "UserPromptSubmit", "include_image": include_image}
+            if late_descriptions is not None:
+                options["include_description_binding"] = True
+            result = await inject_fn(rpc, store, **options)
         except Exception:
-            return {"state": "unknown", "cycles": cycles}
+            return finish({"state": "unknown", "cycles": cycles})
         cycles += 1
         state = result.get("state") if isinstance(result, dict) else None
         if not isinstance(state, str):
-            return {"state": "unknown", "cycles": cycles}
+            return finish({"state": "unknown", "cycles": cycles})
         if state not in {"no_op", "injected"}:
-            return {"state": state if state in {"rejected", "unknown", "accepted_but_unmarked"}
-                    else "unknown", "cycles": cycles}
+            return finish({"state": state if state in {"rejected", "unknown", "accepted_but_unmarked"}
+                           else "unknown", "cycles": cycles})
+        event_id = result.get("event_id") if state == "injected" else None
+        if late_descriptions is not None and event_id is not None:
+            if type(event_id) is not int or event_id < 1:
+                return finish({"state": "unknown", "cycles": cycles})
+            if "description_binding" not in result:
+                return finish({"state": "unknown", "cycles": cycles})
+            binding = result["description_binding"]
+            if binding is None:
+                tracking = "skip"
+            elif not isinstance(binding, dict) or binding.get("event_id") != event_id:
+                tracking = "unavailable"
+            else:
+                tracking = late_descriptions.track(binding)
+            if tracking == "full":
+                return {"state": "description_queue_full", "event_id": event_id,
+                        "pending_event_ids": late_descriptions.pending_event_ids(), "cycles": cycles}
+            if tracking == "unavailable":
+                return finish({"state": "unavailable", "reason": "description_binding_unavailable",
+                               "event_id": event_id, "cycles": cycles})
         if stop_event.is_set():
             break
+        if late_descriptions is not None:
+            description = await late_descriptions.deliver_one(rpc, stop_event)
+            if description["state"] not in {"no_op", "injected", "stopped"}:
+                return finish({**description, "cycles": cycles})
+            if description["state"] == "stopped":
+                break
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=interval)
         except TimeoutError:
             continue
-    return {"state": "stopped", "cycles": cycles}
+    return finish({"state": "stopped", "cycles": cycles})
 
 
 def refresh_default_store(store: StateStore) -> str:

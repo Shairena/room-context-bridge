@@ -41,11 +41,32 @@ class ProxyBridgeTests(unittest.IsolatedAsyncioTestCase):
         client.request = AsyncMock(return_value={"result": {"data": ["other"], "nextCursor": None}})
         with patch("room_context_bridge.proxy_bridge.asyncio.create_subprocess_exec", AsyncMock(return_value=process)), \
              patch("room_context_bridge.proxy_bridge.WebSocketJsonRpcClient", return_value=client), \
-             patch("room_context_bridge.proxy_bridge.run_injection_loop", AsyncMock()) as loop:
+             patch("room_context_bridge.proxy_bridge.run_injection_loop", AsyncMock()) as loop, \
+             patch("room_context_bridge.mcp_server.start_synthetic_event_vision") as start:
             result = await run_proxy_bridge(codex_exe="codex", socket_path="socket", thread_id="chosen",
-                                            store=object(), stop_event=asyncio.Event(), interval=1, env={})
+                                            store=object(), stop_event=asyncio.Event(), interval=1, env={},
+                                            auto_synthetic_vision=True)
         self.assertEqual(result, {"state": "rejected", "reason": "thread_not_loaded"})
         loop.assert_not_awaited()
+        start.assert_not_called()
+
+    async def test_vision_starts_only_after_selected_thread_and_is_stopped(self):
+        process = MagicMock()
+        process.wait = AsyncMock(return_value=0)
+        client = MagicMock()
+        client.initialize, client.close = AsyncMock(), AsyncMock()
+        client.request = AsyncMock(return_value={"result": {"data": ["chosen"], "nextCursor": None}})
+        with patch("room_context_bridge.proxy_bridge.asyncio.create_subprocess_exec", AsyncMock(return_value=process)), \
+             patch("room_context_bridge.proxy_bridge.WebSocketJsonRpcClient", return_value=client), \
+             patch("room_context_bridge.proxy_bridge.run_injection_loop", AsyncMock(return_value={"state": "stopped"})), \
+             patch("room_context_bridge.mcp_server.start_synthetic_event_vision", return_value='{"state":"started"}') as start, \
+             patch("room_context_bridge.mcp_server.stop_synthetic_event_vision") as stop:
+            result = await run_proxy_bridge(codex_exe="codex", socket_path="socket", thread_id="chosen",
+                                            store=object(), stop_event=asyncio.Event(), interval=1, env={},
+                                            auto_synthetic_vision=True)
+        self.assertEqual(result["state"], "stopped")
+        start.assert_called_once_with(30)
+        stop.assert_called_once()
 
     async def test_wait_error_still_terminates_child(self):
         process = MagicMock()

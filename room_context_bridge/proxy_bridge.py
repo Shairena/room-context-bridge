@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import json
 import math
 import os
 import subprocess
@@ -40,13 +41,24 @@ async def _close_proxy(client, process):
 
 
 async def run_proxy_bridge(*, codex_exe, socket_path, thread_id, store, stop_event,
-                           interval, env, include_image=False):
+                           interval, env, include_image=False, late_descriptions=None,
+                           auto_synthetic_vision=False, synthetic_vision_interval=30):
     """Use only the supplied socket and loaded thread; do not resume or start turns."""
     if not isinstance(thread_id, str) or not thread_id.strip():
         raise ValueError("thread_id_required")
     StateStore.validate_session_id("inject:" + thread_id)
     if type(include_image) is not bool:
         raise ValueError("invalid_image_option")
+    if type(auto_synthetic_vision) is not bool:
+        raise ValueError("invalid_vision_option")
+    if (isinstance(synthetic_vision_interval, bool) or not isinstance(synthetic_vision_interval, (int, float))
+            or not math.isfinite(synthetic_vision_interval) or not 0 <= synthetic_vision_interval <= 86400):
+        raise ValueError("invalid_vision_interval")
+    if late_descriptions is not None:
+        from .late_descriptions import LateSyntheticDescriptions
+        if (not isinstance(late_descriptions, LateSyntheticDescriptions)
+                or late_descriptions.store is not store or late_descriptions.thread_id != thread_id):
+            raise ValueError("description_destination_mismatch")
     if (isinstance(interval, bool) or not isinstance(interval, (int, float))
             or not math.isfinite(interval) or interval <= 0):
         raise ValueError("invalid_interval")
@@ -78,11 +90,24 @@ async def run_proxy_bridge(*, codex_exe, socket_path, thread_id, store, stop_eve
                     or (next_cursor is not None and not isinstance(next_cursor, str))):
                 return {"state": "rejected", "reason": "loaded_list_invalid"}
             if thread_id in ids:
-                return await run_injection_loop(
-                    rpc=client, store=store, thread_id=thread_id, stop_event=stop_event,
-                    interval=interval, sync_refresh=functools.partial(refresh_default_store, store),
-                    include_image=include_image,
-                )
+                if stop_event.is_set():
+                    return {"state": "stopped", "cycles": 0}
+                vision_started = False
+                if auto_synthetic_vision:
+                    from . import mcp_server
+                    vision = json.loads(mcp_server.start_synthetic_event_vision(synthetic_vision_interval))
+                    if vision.get("state") != "started":
+                        return {"state": "unavailable", "reason": "synthetic_vision_not_started"}
+                    vision_started = True
+                try:
+                    return await run_injection_loop(
+                        rpc=client, store=store, thread_id=thread_id, stop_event=stop_event,
+                        interval=interval, sync_refresh=functools.partial(refresh_default_store, store),
+                        include_image=include_image, late_descriptions=late_descriptions,
+                    )
+                finally:
+                    if vision_started:
+                        mcp_server.stop_synthetic_event_vision()
             if next_cursor is None:
                 return {"state": "rejected", "reason": "thread_not_loaded"}
             if not next_cursor or next_cursor in seen:
