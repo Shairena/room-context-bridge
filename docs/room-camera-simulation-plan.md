@@ -101,6 +101,14 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An isolated candidate raises both local-vision timeout limits from 60 to 120
+seconds. On 2026-12-07 its unpatched adapter described a fresh generated image
+with the official Qwen3-VL-2B Q4 model and Q8 vision projector on two CPU
+threads after a cold start in 81.5 seconds. The former 60-second limit had
+timed out on this host. This single synthetic result does not establish a
+general deadline or real-photo performance; the candidate awaits review and
+installation. The temporary server was stopped.
+
 An event-ID-based explicit synthetic vision route was independently checked
 at `7003234` (14/14 targeted tests and a stream-replacement probe), installed
 at the same commit, and published at `00fa7475` (tree `b852eba4`). It joins a

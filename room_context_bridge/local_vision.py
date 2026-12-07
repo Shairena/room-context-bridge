@@ -15,6 +15,7 @@ from .simulated_stream import validate_description
 _LOCAL_NETWORKS = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 _MAX_RESPONSE_BYTES = 65536
 _MAX_IMAGE_BYTES = 1024 * 1024
+_TIMEOUT_SECONDS = 120
 
 
 def _endpoint(base_url: str, model: str) -> str:
@@ -48,8 +49,8 @@ async def describe_jpeg(base_url: str, model: str, jpeg: bytes) -> str:
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")}},
     ]}]}
     try:
-        async with asyncio.timeout(60):
-            async with httpx2.AsyncClient(trust_env=False, follow_redirects=False, timeout=60) as client:
+        async with asyncio.timeout(_TIMEOUT_SECONDS):
+            async with httpx2.AsyncClient(trust_env=False, follow_redirects=False, timeout=_TIMEOUT_SECONDS) as client:
                 async with client.stream("POST", url, json=payload, headers={"Accept-Encoding": "identity"}) as response:
                     if response.status_code != 200:
                         raise ValueError(f"local_vision_http_{response.status_code}")

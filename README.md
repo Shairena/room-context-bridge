@@ -333,7 +333,7 @@ and `ROOM_CONTEXT_SYNTHETIC_VISION_MODEL`. Images must also be enabled by
 `ROOM_CONTEXT_SIMULATED_STREAM_IMAGES`. Nothing connects by default; the tool
 must be called explicitly. It accepts only literal IPv4 loopback or RFC1918
 HTTP addresses, does not use proxies or follow redirects, and bounds the image
-and streamed-response sizes. Asynchronous operations have a 60-second timeout;
+and streamed-response sizes. Asynchronous operations have a 120-second timeout;
 synchronous library setup or cleanup is not a hard-bounded process deadline.
 It sends no API credentials; an endpoint that
 requires authentication is not supported. Plain HTTP is not encrypted, and a
