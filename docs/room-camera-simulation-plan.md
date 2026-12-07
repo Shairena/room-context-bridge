@@ -111,12 +111,14 @@ start in 81.5 seconds. These simple fixtures do not establish room-scene or
 physical safety performance or a general deadline. The server was stopped; no
 real images were used. The detailed receipt remains in a local probe directory.
 
-An opt-in bounded background worker for future synthetic movement events is
-under review. It is not started by default and does not push descriptions to a
-chat. The parent gate recorded 17 passes and one timing-sensitive failure;
-its duplicate-frame finding was fixed in a child that passed 2/2 focused
-checks. A final combined gate remains pending. Queue overflow, process restart,
-stop during a request, and separate state/archive reads remain limitations.
+An opt-in bounded background worker for future synthetic movement events was
+installed at `71447ca` and published at `474f452d` (tree `b0b18e48`). Its
+combined synthetic gate passed 18/18, plus an interval/failure probe. The parent
+gate recorded 17 passes and one timing-sensitive failure; its duplicate-frame
+finding was fixed in a child, and the earlier failure remains separate evidence.
+The worker is not started by default and does not push descriptions to a chat.
+Queue overflow, process restart, stop during a request, and separate state/archive
+reads remain limitations; Qwen was not used in that worker gate.
 
 On 2026-12-07 a manually generated image was sent through an existing Strata
 API-model route. That server returned HTTP 400 saying its vision encoder was
@@ -382,8 +384,8 @@ device or model.
 
 ## Next
 
-Independently verify the combined synthetic worker and timeout changes; preserve
-the earlier timing-sensitive failure as a separate observation. Evaluate more
+Connect late synthetic descriptions to the opt-in delivery path without claiming
+that a hook starts a turn, then independently verify that flow. Evaluate more
 varied permitted images before relying on the descriptions.
 Verify the other-computer model on a generated image once vision is enabled;
 then develop graphical setup and connect description generation to an appropriate
