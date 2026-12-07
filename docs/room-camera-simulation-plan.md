@@ -103,12 +103,13 @@ States: pending, in progress, completed, negative result, blocked.
 
 An opt-in session-only API-key dialog and authenticated synthetic vision path
 were independently checked: 42/42 targeted tests at `d1366e2`, then a 1/1
-focused encoded-echo check at `663d77a`. The key is not intentionally stored in project files or exposed as an
+focused encoded-echo check at `663d77a`. Installed `0dd9084` and public
+`a3d8042a` share tree `ae5fab4b`. The key is not intentionally stored in project files or exposed as an
 MCP tool; non-loopback HTTP needs explicit confirmation for each process. The
 endpoint receives the key, can encode it in untrusted output, and must be
 trusted; the common-echo filter is not a general defense. Local process memory
-is not a secure vault. A reported incomplete response is rejected. Installation
-and a real authenticated program-path test remain pending.
+is not a secure vault. A reported incomplete response is rejected. A real
+authenticated program-path test remains pending.
 
 After the user enabled vision on the existing configured model route, two
 user-authorized one-off direct API probes used locally generated images and a
@@ -123,8 +124,8 @@ and launcher. A per-run bounded tracker pins the event/frame binding from the
 movement snapshot, then sends untrusted text only after a confirmed movement
 receipt. Unknown receipts stop without a blind retry. Independent gate `1b50346`
 passed 67/67; a separate binding-replacement probe refused to send a mismatched
-frame. The README-only child `3788c6b` received source review. Installation is
-pending. This path
+frame. The README-only child `3788c6b` received source review. Installed
+`0dd9084` and public `a3d8042a` share tree `ae5fab4b`. This path
 uses separate state/archive reads and has no restart recovery or live-delivery
 claim.
 
@@ -411,13 +412,11 @@ device or model.
 
 ## Next
 
-Connect late synthetic descriptions to the opt-in delivery path without claiming
-that a hook starts a turn, then independently verify that flow. Evaluate more
-varied permitted images before relying on the descriptions.
-Verify the other-computer model on a generated image once vision is enabled;
-then develop graphical setup and connect description generation to an appropriate
-vision-capable model, and investigate actual client refresh behavior. Continue the
-agreed camera and document flow with simulator-first tests.
+With separate user consent, verify the installed authenticated program path
+using only a generated image and a locally entered session key. The earlier
+one-off probes do not prove this path. Evaluate more varied permitted images
+before relying on descriptions. Develop graphical setup and investigate actual
+client refresh behavior; the verified fake recipient is not live delivery.
 Consider sampling the video transport
 described in the reviewed Telegram guide without assuming original-still quality
 or local-only routing. Continue the bounded, explicit
