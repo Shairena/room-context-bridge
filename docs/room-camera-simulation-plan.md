@@ -111,7 +111,8 @@ process crash and a hung worker can still leave an event in processing; no
 blind reset or physical-camera recovery is claimed. Local synthetic checks
 passed. The parent `297164b` received an independent partial gate and a
 negative failed-capture observation; child `87aff76` fixed it and passed
-16/16 targeted tests. Installation and publication are pending.
+16/16 targeted tests. Installed `af03655` and public `0c851ee6` share tree
+`6775cd45`.
 
 The synthetic movement route connects events to the explicitly
 enabled frame archive. At `64d0ae3`, a random frame ID was committed with the
@@ -332,8 +333,7 @@ device or model.
 
 ## Next
 
-Integrate the verified event-finalization recovery change; then develop
-graphical setup, connect description generation to an appropriate
+Develop graphical setup, connect description generation to an appropriate
 vision-capable model, and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport
