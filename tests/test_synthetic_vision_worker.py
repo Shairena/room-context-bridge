@@ -14,6 +14,99 @@ from room_context_bridge.synthetic_vision_worker import SyntheticVisionWorker
 
 
 class SyntheticVisionWorkerTests(unittest.TestCase):
+    def test_sampler_stop_discards_only_its_pending_periodic_jobs(self):
+        started, release, queued, movement_done = (threading.Event() for _ in range(4))
+        seen = []
+
+        async def analyze(event_id, frame_id, stream):
+            seen.append((event_id, frame_id))
+            if event_id == 1:
+                started.set()
+                release.wait(5)
+            if event_id == 2:
+                movement_done.set()
+            return {"available": True}
+
+        worker = SyntheticVisionWorker(analyze)
+        stream = SimulatedStream()
+        worker.start(0)
+        try:
+            self.assertEqual(worker.submit(1, "active", object()), "queued")
+            self.assertTrue(started.wait(5))
+            self.assertEqual(worker.submit(2, "movement", stream), "queued")
+
+            def submit(frame_id):
+                result = worker.submit(None, frame_id, stream)
+                queued.set()
+                return result
+
+            stream.start_periodic(60, on_capture=submit,
+                                  on_stop=lambda: worker.discard_stream_frames(stream))
+            self.assertTrue(queued.wait(5))
+            stopped = stream.stop_periodic()
+            self.assertEqual(stopped["analysis_cancelled_by_sampler"], 1)
+            self.assertEqual(worker.status()["queued"], 1)
+            release.set()
+            self.assertTrue(movement_done.wait(5))
+            self.assertEqual(seen, [(1, "active"), (2, "movement")])
+        finally:
+            release.set()
+            stream.stop_periodic()
+            if stream._worker is not None:
+                stream._worker.join(5)
+            worker.stop()
+            worker._thread.join(5)
+
+    def test_periodic_frames_are_analyzed_only_with_explicit_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = SyntheticFrameArchive.create(Path(directory) / "frames.sqlite3", frame_limit=4)
+            stream = SimulatedStream(capacity=4, archive=archive)
+            captured, analyzed = threading.Event(), threading.Event()
+            capture = stream.capture
+
+            def capture_and_signal():
+                frame = capture()
+                captured.set()
+                return frame
+
+            async def analyze(*args):
+                try:
+                    return await mcp_server._run_automatic_synthetic_vision(*args)
+                finally:
+                    analyzed.set()
+
+            worker = SyntheticVisionWorker(analyze)
+            model = AsyncMock(return_value="Synthetic scene")
+            env = {"ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone", "ROOM_CONTEXT_SYNTHETIC_VISION": "enabled",
+                   "ROOM_CONTEXT_SIMULATED_STREAM_IMAGES": "enabled",
+                   "ROOM_CONTEXT_SYNTHETIC_VISION_URL": "http://127.0.0.1:1234/v1",
+                   "ROOM_CONTEXT_SYNTHETIC_VISION_MODEL": "synthetic-model"}
+            with patch.dict("os.environ", env, clear=True), patch.object(stream, "capture", capture_and_signal), \
+                 patch.object(mcp_server, "_simulated_stream", stream), \
+                 patch.object(mcp_server, "_automatic_synthetic_vision", worker), \
+                 patch("room_context_bridge.local_vision.describe_jpeg", model):
+                self.assertEqual(json.loads(mcp_server.start_simulated_stream(analyze_frames=True))["reason"],
+                                 "synthetic_vision_not_running")
+                self.assertEqual(worker.start(0), "started")
+                try:
+                    self.assertEqual(json.loads(mcp_server.start_simulated_stream(60))["state"], "running")
+                    self.assertTrue(captured.wait(5))
+                    stream.stop_periodic()
+                    stream._worker.join(5)
+                    self.assertEqual(model.await_count, 0)
+                    captured.clear()
+                    self.assertEqual(json.loads(mcp_server.start_simulated_stream(60, analyze_frames=True))["state"],
+                                     "running")
+                    self.assertTrue(analyzed.wait(5))
+                    self.assertEqual(stream.latest().description, "Synthetic scene")
+                    self.assertEqual(model.await_count, 1)
+                finally:
+                    stream.stop_periodic()
+                    if stream._worker is not None:
+                        stream._worker.join(5)
+                    worker.stop()
+                    worker._thread.join(5)
+
     def test_bounded_queue_and_stop_during_active_request(self):
         started, release = threading.Event(), threading.Event()
 

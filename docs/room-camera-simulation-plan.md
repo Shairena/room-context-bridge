@@ -101,15 +101,22 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-The user requested persistent protected key storage. An explicit Windows
+A Windows launcher runs the isolated offline simulator after dependencies are
+installed. Periodic synthetic frames can optionally be analyzed through the
+bounded vision queue. Independent checks at `5efa5be` passed 32/32 targeted
+tests; the sampler-stop improvement at `0cfad6c` passed 17/17 targeted tests
+and synthetic race probes. Stopping a sampler removes its pending periodic jobs,
+but already claimed work may still complete. These checks do not establish
+physical-camera behavior or automatic delivery of periodic descriptions.
+
+An explicit Windows
 Credential Manager setup and saved-key use path passed 42/42 independent
 targeted tests at `ba4770e`, using a fake credential store; its metadata-only
 child `a934403` was source-reviewed. A separate local dummy credential was
 written, read and removed using the real Windows API. The
 credential is bound to the configured endpoint and model; non-loopback HTTP
-still requires per-process consent and remains unencrypted. Installed `9059e7f`
-and public `54ec6846` share tree `ae0bc00b`; the user's selected real-key setup
-remains pending.
+still requires per-process consent and remains unencrypted. These tests used
+fake or dummy credentials and do not establish authenticated model delivery.
 
 A local synthetic pipeline probe at installed `981b93a` sent a generated
 frame through the Qwen3-VL-2B CPU worker and returned a correct short
@@ -429,9 +436,8 @@ device or model.
 
 ## Next
 
-Complete the user-selected protected-key setup without revealing the key, then,
-with separate user consent, verify the installed authenticated path using only
-a generated image. The earlier one-off probes do not prove this path. Evaluate more varied permitted images
+With explicit consent, verify the installed authenticated path using only a
+generated image. The earlier one-off probes do not prove this path. Evaluate more varied permitted images
 before relying on descriptions. Develop graphical setup and investigate actual
 client refresh behavior; the verified fake recipient is not live delivery.
 Consider sampling the video transport

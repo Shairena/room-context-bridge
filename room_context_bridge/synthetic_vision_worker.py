@@ -40,8 +40,8 @@ class SyntheticVisionWorker:
                 raise
             return "started"
 
-    def submit(self, event_id: int, frame_id: str, stream) -> str:
-        if type(event_id) is not int or event_id < 1:
+    def submit(self, event_id: int | None, frame_id: str, stream) -> str:
+        if event_id is not None and (type(event_id) is not int or event_id < 1):
             raise ValueError("invalid_event_id")
         with self._condition:
             if not self._running:
@@ -68,6 +68,15 @@ class SyntheticVisionWorker:
             self._condition.notify_all()
             return self._status()
 
+    def discard_stream_frames(self, stream) -> int:
+        """Remove pending periodic jobs for this stream, never claimed jobs."""
+        with self._condition:
+            kept = deque(job for job in self._queue if job[0] is not None or job[2] is not stream)
+            removed = len(self._queue) - len(kept)
+            self._queue = kept
+            self._counts["cancelled"] += removed
+            return removed
+
     def status(self) -> dict:
         with self._condition:
             return self._status()
@@ -76,6 +85,7 @@ class SyntheticVisionWorker:
         alive = self._thread is not None and self._thread.is_alive()
         return {"state": "running" if self._running else "stopping" if alive else "stopped",
                 "active_event_id": self._active[0] if self._active is not None else None, "queued": len(self._queue),
+                "active_frame_id": self._active[1] if self._active is not None else None,
                 "queue_limit": self._limit, "interval_seconds": self._interval,
                 **self._counts, "last": self._last}
 
@@ -102,7 +112,7 @@ class SyntheticVisionWorker:
                     result = None
                 with self._condition:
                     self._counts["completed" if ok else "failed"] += 1
-                    self._last = {"event_id": job[0], "state": "completed" if ok else "failed"}
+                    self._last = {"event_id": job[0], "frame_id": job[1], "state": "completed" if ok else "failed"}
                     reason = result.get("reason") if isinstance(result, dict) else None
                     if not ok and isinstance(reason, str) and len(reason) <= 80 and all(
                             c in "abcdefghijklmnopqrstuvwxyz0123456789_" for c in reason):

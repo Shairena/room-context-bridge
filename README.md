@@ -11,7 +11,15 @@ The MCP Python SDK is pinned to `2.3.0`. That version uses `MCPServer` from `mcp
 
 ## Install and exercise the simulator
 
-After installing the requirements, an isolated offline demonstration is:
+From this directory in PowerShell, install the requirements once:
+
+```powershell
+python -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -e .
+```
+
+On Windows, double-click `run-simulator.cmd` for an isolated offline
+demonstration. The launcher does not install dependencies. Alternatively, run:
 
 ```powershell
 & .\.venv\Scripts\python.exe -m room_context_bridge.simulator
@@ -30,9 +38,6 @@ directory when real observations must be preserved.
 From this directory in PowerShell:
 
 ```powershell
-python -m venv .venv
-& .\.venv\Scripts\python.exe -m pip install -e .
-& .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 & .\.venv\Scripts\python.exe -m room_context_bridge.synthetic --count 6
 ```
 
@@ -283,7 +288,7 @@ are enabled only when `ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`; no real
 camera or network is accessed. By default four frames are retained in process
 memory, not on disk; restarting the server loses them. The generated PNG is
 not a phone original, and receipt age does not establish a physical capture
-time or pose. No automatic visual captioning or real stream is implemented here.
+time or pose. No real stream is implemented here.
 `start_simulated_stream` explicitly starts a periodic synthetic sampler;
 `stop_simulated_stream` requests stop, and `get_simulated_stream_status`
 reports `running`, `stopping`, `stopped` or a generic `error`. Nothing starts
@@ -377,12 +382,25 @@ For future movement events in this same MCP process, an operator may explicitly
 call `start_synthetic_event_vision(interval_seconds=30)`. It requires the same
 vision settings and an opted-in synthetic archive. The default is off; starting
 the worker does not contact the endpoint until a new simulated-phone event has
-been archived. At most one analysis is active, with at least the configured
+been archived or periodic frame analysis has separately been enabled. At most one analysis is active, with at least the configured
 interval between start times. `get_synthetic_event_vision_status` shows queue,
 failure, overflow and cancellation counts; refresh results identify submitted
-or rejected event IDs. The queue holds at most 16 pending events. Overflow does
+or rejected event IDs. The queue holds at most 16 pending jobs. Overflow does
 not remove an archived frame, which can still be analyzed explicitly until
 eviction. A busy manual request or failed request is reported, not retried.
+To analyze periodic generated frames, first start this worker, then explicitly
+call `start_simulated_stream(analyze_frames=true)`. The default remains false.
+Stop an already running sampler before changing this option; another start does
+not reconfigure it.
+Sampler status reports `analysis_queued` and `analysis_skipped`; worker status
+reports queued, failed, overflow and cancelled jobs. A frame can be evicted
+before analysis or before the description is saved. Stopping the sampler removes
+its pending periodic analysis jobs without removing movement jobs. Sampler
+status reports how many jobs it cancelled; a cleanup error is reported as an
+error rather than successful cleanup. An already claimed job may still begin or
+finish and save a description after stop. The saved description is not itself
+automatic delivery to a chat. These controls are synthetic-only and do not
+define a stop contract for a real camera.
 `stop_synthetic_event_vision` rejects further work and clears pending jobs; an
 already claimed job may still begin or finish and save its description after
 stop. Restart is refused until that worker exits. A hung synchronous operation

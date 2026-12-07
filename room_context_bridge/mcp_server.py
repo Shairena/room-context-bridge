@@ -402,7 +402,9 @@ async def _analyze_synthetic_camera_event(event_id: int, *, force: bool, expecte
         return json.dumps({"available": False, "reason": "synthetic_event_unavailable"})
 
 
-async def _run_automatic_synthetic_vision(event_id: int, frame_id: str, stream) -> dict:
+async def _run_automatic_synthetic_vision(event_id: int | None, frame_id: str, stream) -> dict:
+    if event_id is None:
+        return json.loads(await _analyze_simulated_stream_frame(frame_id, force=False, expected_stream=stream))
     return json.loads(await _analyze_synthetic_camera_event(
         event_id, force=False, expected_stream=stream, expected_frame_id=frame_id))
 
@@ -412,7 +414,7 @@ _automatic_synthetic_vision = SyntheticVisionWorker(_run_automatic_synthetic_vis
 
 @mcp.tool()
 def start_synthetic_event_vision(interval_seconds: float = 30) -> str:
-    """Opt in to background vision for future synthetic movement frames."""
+    """Opt in to background vision for future synthetic movement and selected stream frames."""
     if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
             or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
             or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
@@ -488,14 +490,33 @@ def get_simulated_stream_original(frame_id: str, include_image: bool = True) -> 
 
 
 @mcp.tool()
-def start_simulated_stream(interval_seconds: float = 30, frame_limit: int | None = None) -> str:
+def start_simulated_stream(interval_seconds: float = 30, frame_limit: int | None = None,
+                           *, analyze_frames: bool = False) -> str:
     """Start synthetic frames; the default limit is four or the existing archive limit."""
     if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
         return json.dumps({"state": "unavailable", "reason": "simulated_phone_not_enabled"})
+    if type(analyze_frames) is not bool:
+        return json.dumps({"state": "unavailable", "reason": "invalid_analysis_option"})
+    stream, worker = _simulated_stream, _automatic_synthetic_vision
+    if analyze_frames and (os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
+                           or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"
+                           or worker.status()["state"] != "running"):
+        return json.dumps({"state": "unavailable", "reason": "synthetic_vision_not_running"})
+
+    def submit_frame(frame_id):
+        if (_simulated_stream is not stream or _automatic_synthetic_vision is not worker
+                or os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
+                or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
+                or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
+            return "disabled"
+        return worker.submit(None, frame_id, stream)
+
     try:
-        result = _simulated_stream.start_periodic(
+        result = stream.start_periodic(
             interval_seconds, frame_limit,
-            enabled=lambda: os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") == "simulated_phone")
+            enabled=lambda: os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") == "simulated_phone",
+            on_capture=submit_frame if analyze_frames else None,
+            on_stop=(lambda: worker.discard_stream_frames(stream)) if analyze_frames else None)
     except (OSError, sqlite3.Error):
         return json.dumps({"state": "unavailable", "reason": "simulated_stream_unavailable"})
     return json.dumps(result, separators=(",", ":"))

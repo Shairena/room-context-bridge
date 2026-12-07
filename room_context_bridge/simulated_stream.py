@@ -57,6 +57,10 @@ class SimulatedStream:
         self._interval: float | None = None
         self._captured = 0
         self._skipped = 0
+        self._analysis_queued = 0
+        self._analysis_skipped = 0
+        self._analysis_cancelled = 0
+        self._on_stop = None
 
     def capture(self) -> SimulatedFrame | None:
         if not self._capture_lock.acquire(blocking=False):
@@ -147,7 +151,8 @@ class SimulatedStream:
         return SimulatedFrame(frame.frame_id, frame.received_at, monotonic, frame.original_png,
                               frame.preview_jpeg, frame.edges, frame.description)
 
-    def start_periodic(self, interval: float = 30, capacity: int | None = None, *, enabled=lambda: True) -> dict:
+    def start_periodic(self, interval: float = 30, capacity: int | None = None, *, enabled=lambda: True,
+                       on_capture=None, on_stop=None) -> dict:
         if (isinstance(interval, bool) or not isinstance(interval, (int, float))
                 or interval < 0.1 or interval > threading.TIMEOUT_MAX or not math.isfinite(interval)):
             raise ValueError("invalid_simulated_stream_interval")
@@ -171,12 +176,16 @@ class SimulatedStream:
             self._sampler_state, self._sampler_error = "running", None
             self._interval = interval
             self._captured = self._skipped = 0
-            self._worker = threading.Thread(target=self._sample, args=(self._stop, interval, enabled),
+            self._analysis_queued = self._analysis_skipped = 0
+            self._analysis_cancelled = 0
+            self._on_stop = on_stop
+            self._worker = threading.Thread(target=self._sample, args=(self._stop, interval, enabled, on_capture),
                                             name="synthetic-frame-sampler", daemon=True)
             try:
                 self._worker.start()
             except Exception:
                 self._worker = None
+                self._on_stop = None
                 self._sampler_state, self._sampler_error = "error", "sampler_start_failed"
             else:
                 with self._lock:
@@ -187,7 +196,7 @@ class SimulatedStream:
                         self._receipt_clocks.popitem(last=False)
             return self._status_locked()
 
-    def _sample(self, stop: threading.Event, interval: float, enabled) -> None:
+    def _sample(self, stop: threading.Event, interval: float, enabled, on_capture) -> None:
         try:
             while not stop.is_set() and enabled():
                 frame = self.capture()
@@ -196,6 +205,15 @@ class SimulatedStream:
                         self._skipped += 1
                     else:
                         self._captured += 1
+                    if frame is not None and on_capture is not None:
+                        try:
+                            queued = not stop.is_set() and enabled() and on_capture(frame.frame_id) == "queued"
+                        except Exception:
+                            queued = False
+                        if queued:
+                            self._analysis_queued += 1
+                        else:
+                            self._analysis_skipped += 1
                 del frame
                 if stop.wait(interval):
                     break
@@ -204,14 +222,25 @@ class SimulatedStream:
                 self._sampler_state, self._sampler_error = "error", "synthetic_capture_failed"
         finally:
             with self._sampler_lock:
+                self._discard_pending_locked()
                 if self._sampler_state != "error":
                     self._sampler_state = "stopped"
+
+    def _discard_pending_locked(self) -> None:
+        on_stop, self._on_stop = self._on_stop, None
+        if on_stop is not None:
+            try:
+                self._analysis_cancelled += on_stop()
+            except Exception:
+                self._sampler_state, self._sampler_error = "error", "analysis_cleanup_failed"
 
     def _status_locked(self) -> dict:
         state = self._sampler_state
         if self._worker is not None and self._worker.is_alive() and state != "error":
             state = "stopping" if self._stop.is_set() or state == "stopped" else "running"
         result = {"state": state, "captured": self._captured, "skipped": self._skipped,
+                  "analysis_queued": self._analysis_queued, "analysis_skipped": self._analysis_skipped,
+                  "analysis_cancelled_by_sampler": self._analysis_cancelled,
                   "error": self._sampler_error, "interval_seconds": self._interval,
                   "frame_limit": self._capacity}
         if self._archive is not None:
@@ -232,4 +261,5 @@ class SimulatedStream:
         with self._sampler_lock:
             self._stop_generation += 1
             self._stop.set()
+            self._discard_pending_locked()
             return self._status_locked()
