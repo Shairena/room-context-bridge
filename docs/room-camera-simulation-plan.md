@@ -101,10 +101,12 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-An event metadata text-only option is under local review: it retrieves a retained
-synthetic frame description without decoding image bytes, but does not automatically
-deliver descriptions added after the event was emitted. Archive metadata and the
-state event are separate reads; resource availability may change afterwards.
+The event metadata text-only option was installed at `b865d74` and published at
+`12e5e257` (tree `1fc6c4e6`). One local focused test passed; an independent
+source-only review found no scoped issue. It retrieves a retained synthetic
+frame description without decoding image bytes, but does not automatically
+deliver descriptions added after the event was emitted. Archive metadata and
+the state event are separate reads; resource availability may change afterwards.
 
 An opt-in adapter sends a retained synthetic JPEG preview to a
 caller-configured OpenAI-compatible API on a literal local IPv4 address and
