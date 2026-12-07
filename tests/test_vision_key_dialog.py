@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from room_context_bridge.vision_key_dialog import prompt_session_key
+from room_context_bridge.vision_key_dialog import confirm_saved_key_use, prompt_session_key
 
 
 class VisionKeyDialogTests(unittest.TestCase):
@@ -23,4 +23,12 @@ class VisionKeyDialogTests(unittest.TestCase):
         with patch("tkinter.Tk") as root:
             with self.assertRaises(ValueError):
                 prompt_session_key("http://8.8.8.8/v1", "synthetic-model")
+            root.assert_not_called()
+
+    def test_saved_key_use_confirms_non_loopback_http(self):
+        with patch("tkinter.Tk"), patch("tkinter.messagebox.askyesno", return_value=False) as confirm:
+            self.assertFalse(confirm_saved_key_use("http://192.168.0.2:1234/v1", "synthetic-model"))
+            confirm.assert_called_once()
+        with patch("tkinter.Tk") as root:
+            self.assertTrue(confirm_saved_key_use("http://127.0.0.1:1234/v1", "synthetic-model"))
             root.assert_not_called()

@@ -351,6 +351,18 @@ also reject unrelated descriptions that happen to contain a matching string.
 The command-line launcher requires `--auto-synthetic-vision` when prompting;
 the MCP server can also prompt for explicitly invoked analysis. Canceling the
 dialog aborts startup before opening the synthetic archive or state store.
+On Windows, `python -m room_context_bridge.vision_key_setup --url <base-url>
+--model <model-id>` explicitly opens the masked dialog and stores the key as a
+generic credential in Windows Credential Manager for this account and computer.
+It makes no network request. Repeating setup replaces the key for that exact
+endpoint and model. The MCP server or launcher can then use
+`--use-saved-vision-key` instead of `--prompt-vision-key`; non-loopback HTTP
+still requires confirmation for each process. The launcher additionally
+requires `--auto-synthetic-vision`. No plaintext fallback is used if Windows
+credential storage is unavailable. Other processes under the same Windows
+account or an administrator may still access the key; storage protection does
+not encrypt the HTTP connection. Saved generic credentials can be managed in
+Windows Credential Manager under the `RoomContextBridge/Vision/` prefix.
 Responses with a reported non-`stop` finish reason are rejected rather than
 saved as complete descriptions; an omitted finish reason does not prove
 completeness. The 256-token output cap is a working limit, not a guarantee.

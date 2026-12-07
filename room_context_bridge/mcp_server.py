@@ -43,29 +43,50 @@ _MAX_SIMULATED_FRAME_BYTES = 1024 * 1024
 _simulated_stream = SimulatedStream()
 
 
-def prompt_vision_session_key() -> bool:
-    """Ask the local operator; never expose the credential as an MCP tool."""
-    global _vision_session_credential
-    _vision_session_credential = None
+def _vision_key_target() -> tuple[str, str, str]:
     if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
             or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
             or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
         raise ValueError("local_vision_disabled")
-    from .local_vision import _endpoint, validate_api_key
-    from .vision_key_dialog import prompt_session_key
+    from .local_vision import _endpoint
 
     base_url = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "")
     model = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "")
-    endpoint = _endpoint(base_url, model)
+    return base_url, model, _endpoint(base_url, model)
+
+
+def prompt_vision_session_key() -> bool:
+    """Ask the local operator; never expose the credential as an MCP tool."""
+    global _vision_session_credential
+    _vision_session_credential = None
+    from .local_vision import validate_api_key
+    from .vision_key_dialog import prompt_session_key
+
+    base_url, model, endpoint = _vision_key_target()
     key = prompt_session_key(base_url, model)
     if key is None:
         return False
     validate_api_key(key)
-    if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
-            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
-            or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"
-            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "") != base_url
-            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "") != model):
+    if _vision_key_target() != (base_url, model, endpoint):
+        raise ValueError("local_vision_settings_changed")
+    _vision_session_credential = (endpoint, model, key)
+    return True
+
+
+def use_saved_vision_key() -> bool:
+    """Use a Windows-stored key only after local per-session confirmation."""
+    global _vision_session_credential
+    _vision_session_credential = None
+    from .vision_key_dialog import confirm_saved_key_use
+    from .vision_key_store import load_key
+
+    base_url, model, endpoint = _vision_key_target()
+    if not confirm_saved_key_use(base_url, model):
+        return False
+    if _vision_key_target() != (base_url, model, endpoint):
+        raise ValueError("local_vision_settings_changed")
+    key = load_key(base_url, model)
+    if _vision_key_target() != (base_url, model, endpoint):
         raise ValueError("local_vision_settings_changed")
     _vision_session_credential = (endpoint, model, key)
     return True
@@ -694,7 +715,9 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Room context MCP server")
     parser.add_argument("--synthetic-archive", metavar="PATH", help="explicit synthetic frame archive")
     parser.add_argument("--frame-limit", type=int, help="synthetic archive frame limit (1 to 16)")
-    parser.add_argument("--prompt-vision-key", action="store_true", help="ask locally for a session-only vision API key")
+    keys = parser.add_mutually_exclusive_group()
+    keys.add_argument("--prompt-vision-key", action="store_true", help="ask locally for a session-only vision API key")
+    keys.add_argument("--use-saved-vision-key", action="store_true", help="use a key stored in Windows Credential Manager")
     args = parser.parse_args(argv)
     if args.synthetic_archive is None:
         if args.frame_limit is not None:
@@ -704,9 +727,10 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--synthetic-archive requires simulated_phone and a nonempty path")
         if args.frame_limit is not None and not 1 <= args.frame_limit <= 16:
             parser.error("--frame-limit must be between 1 and 16")
-    if args.prompt_vision_key:
+    if args.prompt_vision_key or args.use_saved_vision_key:
         try:
-            if not prompt_vision_session_key():
+            accepted = use_saved_vision_key() if args.use_saved_vision_key else prompt_vision_session_key()
+            if not accepted:
                 parser.error("vision API key entry cancelled")
         except Exception:
             parser.error("vision API key entry unavailable")

@@ -101,6 +101,22 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+The user requested persistent protected key storage. An explicit Windows
+Credential Manager setup and saved-key use path passed 42/42 independent
+targeted tests at `ba4770e`, using a fake credential store; its metadata-only
+child `a934403` was source-reviewed. A separate local dummy credential was
+written, read and removed using the real Windows API. The
+credential is bound to the configured endpoint and model; non-loopback HTTP
+still requires per-process consent and remains unencrypted. Installation and
+the user's selected real-key setup remain pending.
+
+A local synthetic pipeline probe at installed `981b93a` sent a generated
+frame through the Qwen3-VL-2B CPU worker and returned a correct short
+description to an in-process fake recipient after a map and movement event.
+The probe took 78.5 seconds after movement including cold model load, and did
+not separately assert numeric coordinates in that run. It did not use a real
+camera, vacuum, user database or live chat; the temporary server was stopped.
+
 An opt-in session-only API-key dialog and authenticated synthetic vision path
 were independently checked: 42/42 targeted tests at `d1366e2`, then a 1/1
 focused encoded-echo check at `663d77a`. Installed `0dd9084` and public
@@ -412,9 +428,9 @@ device or model.
 
 ## Next
 
-With separate user consent, verify the installed authenticated program path
-using only a generated image and a locally entered session key. The earlier
-one-off probes do not prove this path. Evaluate more varied permitted images
+Complete the user-selected protected-key setup without revealing the key, then,
+with separate user consent, verify the installed authenticated path using only
+a generated image. The earlier one-off probes do not prove this path. Evaluate more varied permitted images
 before relying on descriptions. Develop graphical setup and investigate actual
 client refresh behavior; the verified fake recipient is not live delivery.
 Consider sampling the video transport

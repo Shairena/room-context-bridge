@@ -31,9 +31,13 @@ async def _run(args) -> dict:
     previous_handler = signal.getsignal(signal.SIGINT)
     signal.signal(signal.SIGINT, lambda _signum, _frame: loop.call_soon_threadsafe(stop.set))
     try:
-        if args.prompt_vision_key:
-            from .mcp_server import prompt_vision_session_key
-            if not prompt_vision_session_key():
+        if args.prompt_vision_key or args.use_saved_vision_key:
+            from .mcp_server import prompt_vision_session_key, use_saved_vision_key
+            try:
+                accepted = use_saved_vision_key() if args.use_saved_vision_key else prompt_vision_session_key()
+            except Exception:
+                return {"state": "unavailable", "reason": "vision_key_unavailable"}
+            if not accepted:
                 return {"state": "unavailable", "reason": "vision_key_cancelled"}
         if args.synthetic_archive is not None:
             from .mcp_server import configure_synthetic_archive
@@ -75,8 +79,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="include optional synthetic preview and original resource links")
     parser.add_argument("--auto-synthetic-vision", action="store_true",
                         help="start automatic analysis of future synthetic frames")
-    parser.add_argument("--prompt-vision-key", action="store_true",
-                        help="ask locally for a session-only vision API key")
+    keys = parser.add_mutually_exclusive_group()
+    keys.add_argument("--prompt-vision-key", action="store_true",
+                      help="ask locally for a session-only vision API key")
+    keys.add_argument("--use-saved-vision-key", action="store_true",
+                      help="use a key stored in Windows Credential Manager")
     parser.add_argument("--synthetic-vision-interval", type=_interval, default=30,
                         help="minimum seconds between synthetic vision starts")
     args = parser.parse_args(argv)
@@ -94,8 +101,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--synthetic-vision-interval must not exceed 86400 seconds")
     if args.include_synthetic_image_links and not args.include_synthetic_descriptions:
         parser.error("synthetic image links require --include-synthetic-descriptions")
-    if args.prompt_vision_key and not args.auto_synthetic_vision:
-        parser.error("--prompt-vision-key requires --auto-synthetic-vision")
+    if (args.prompt_vision_key or args.use_saved_vision_key) and not args.auto_synthetic_vision:
+        parser.error("vision key options require --auto-synthetic-vision")
     if args.synthetic_archive is not None and (not args.synthetic_archive
                                                 or os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"):
         parser.error("--synthetic-archive requires simulated_phone and a nonempty path")
@@ -120,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
     if state not in exits:
         state = "unknown"
     summary = {"state": state}
+    if state == "unavailable" and result.get("reason") in {"vision_key_cancelled", "vision_key_unavailable"}:
+        summary["reason"] = result["reason"]
     if args.include_synthetic_descriptions:
         event_id, pending = result.get("event_id"), result.get("pending_event_ids")
         if type(event_id) is int and event_id > 0:

@@ -114,6 +114,14 @@ class CliTests(unittest.TestCase):
         store.assert_not_called()
         configure.assert_not_called()
 
+    def test_key_modes_require_auto_vision_and_are_exclusive(self):
+        with patch("room_context_bridge.cli.StateStore") as store, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main(_ARGS + ["--use-saved-vision-key"])
+            with self.assertRaises(SystemExit):
+                main(_ARGS + ["--prompt-vision-key", "--use-saved-vision-key"])
+        store.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

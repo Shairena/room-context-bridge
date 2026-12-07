@@ -258,6 +258,20 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
                                 api_key="bad\r\nheader")
         self.assertEqual(self.server.requests, [])
 
+    async def test_saved_key_authenticates_without_prompting_for_key(self):
+        self.server.release.set()
+        stream = SimulatedStream()
+        frame = stream.capture()
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream), \
+             patch.object(mcp_server, "_vision_session_credential", None), \
+             patch("room_context_bridge.vision_key_dialog.confirm_saved_key_use", return_value=True), \
+             patch("room_context_bridge.vision_key_store.load_key", return_value="dummy-secret"):
+            self.assertTrue(mcp_server.use_saved_vision_key())
+            result = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+            self.assertEqual(result["description"], "Синий квадрат")
+            self.assertEqual(self.server.authorizations, ["Bearer dummy-secret"])
+            self.assertNotIn("dummy-secret", json.dumps(result))
+
     def test_archive_description_compare_and_set(self):
         with tempfile.TemporaryDirectory() as directory:
             archive = SyntheticFrameArchive.create(Path(directory) / "frames.sqlite3", frame_limit=1)
