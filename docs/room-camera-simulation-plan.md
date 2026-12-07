@@ -101,7 +101,9 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-An event-ID-based explicit synthetic vision route is under review. It joins a
+An event-ID-based explicit synthetic vision route was independently checked
+at `7003234` (14/14 targeted tests and a stream-replacement probe), installed
+at the same commit, and published at `00fa7475` (tree `b852eba4`). It joins a
 ready event to its retained archive frame, analyzes the preview and rechecks
 the binding before returning a text description. This does not automatically
 deliver descriptions or prove Qwen, model delivery, or real-camera behavior.
