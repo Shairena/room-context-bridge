@@ -101,6 +101,13 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+One local Qwen3-VL attempt on the periodic synthetic pipeline produced the
+fictional map and both expected movements, but its single vision job reported
+`local_vision_request_failed` and no description was delivered. The server log
+was not captured, so the cause and whether inference started are unknown; this
+was not an incorrect model description. The receipt is a transcription of the
+tool output, not a separately captured raw log. The attempt was not retried.
+
 An offline end-to-end synthetic demo was independently checked at `7e96714`:
 10/10 targeted tests and a CLI smoke produced a fictional map, two movements
 and a fixed description fixture delivered to a fake recipient. A cleanup
