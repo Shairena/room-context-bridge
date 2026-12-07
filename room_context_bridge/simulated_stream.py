@@ -11,6 +11,8 @@ from collections import OrderedDict
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
+_ANY_DESCRIPTION = object()
+
 
 @dataclass(frozen=True)
 class SimulatedFrame:
@@ -119,13 +121,19 @@ class SimulatedStream:
                      "description": frame.description}
                     for frame in reversed(self._frames.values())]
 
-    def set_description(self, frame_id: str, description: str) -> bool:
+    def set_description(self, frame_id: str, description: str, *, expected_description=_ANY_DESCRIPTION,
+                        expected_frame: SimulatedFrame | None = None) -> bool:
         validate_description(description)
+        if expected_frame is not None and (not isinstance(expected_frame, SimulatedFrame) or expected_frame.frame_id != frame_id):
+            raise ValueError("invalid_expected_frame")
         if self._archive is not None:
-            return self._archive.set_description(frame_id, description)
+            return self._archive.set_description(frame_id, description, expected_description=expected_description,
+                                                 expected_frame=expected_frame)
         with self._lock:
             frame = self._frames.get(frame_id)
-            if frame is None:
+            if (frame is None or (expected_description is not _ANY_DESCRIPTION and frame.description != expected_description)
+                    or (expected_frame is not None and (frame.original_png != expected_frame.original_png
+                                                        or frame.preview_jpeg != expected_frame.preview_jpeg))):
                 return False
             self._frames[frame_id] = replace(frame, description=description)
             return True

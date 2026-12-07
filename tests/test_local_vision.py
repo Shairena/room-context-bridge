@@ -1,0 +1,157 @@
+import asyncio
+import base64
+import json
+import sqlite3
+import tempfile
+import threading
+import unittest
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+from mcp import Client
+
+from room_context_bridge import mcp_server
+from room_context_bridge.local_vision import _endpoint
+from room_context_bridge.simulated_stream import SimulatedStream
+from room_context_bridge.synthetic_archive import SyntheticFrameArchive
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        length = int(self.headers["Content-Length"])
+        self.server.requests.append((self.path, json.loads(self.rfile.read(length))))
+        self.server.started.set()
+        self.server.release.wait(3)
+        data = json.dumps({"choices": [{"message": {"content": "Синий квадрат"}}]}, ensure_ascii=False).encode()
+        self.send_response(self.server.status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self.server.requests = []
+        self.server.status = 200
+        self.server.started, self.server.release = threading.Event(), threading.Event()
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.addCleanup(self.server.release.set)
+        self.env = {"ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone", "ROOM_CONTEXT_SYNTHETIC_VISION": "enabled",
+                    "ROOM_CONTEXT_SIMULATED_STREAM_IMAGES": "enabled",
+                    "ROOM_CONTEXT_SYNTHETIC_VISION_URL": f"http://127.0.0.1:{self.server.server_port}/v1",
+                    "ROOM_CONTEXT_SYNTHETIC_VISION_MODEL": "synthetic-model"}
+
+    async def test_explicit_synthetic_preview_and_cached_description(self):
+        self.server.release.set()
+        stream = SimulatedStream(capacity=1)
+        frame = stream.capture()
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream):
+            async with Client(mcp_server.mcp, raise_exceptions=True) as client:
+                reply = await client.call_tool("analyze_simulated_stream_frame", {"frame_id": frame.frame_id})
+                result = json.loads(reply.content[0].text)
+                self.assertEqual(result["description"], "Синий квадрат")
+                self.assertEqual(result["description_trust"], "untrusted_model_claim")
+                self.assertEqual(stream.get(frame.frame_id).description, "Синий квадрат")
+                reply = await client.call_tool("analyze_simulated_stream_frame", {"frame_id": frame.frame_id})
+                self.assertTrue(json.loads(reply.content[0].text)["cached"])
+        self.assertEqual(len(self.server.requests), 1)
+        path, payload = self.server.requests[0]
+        self.assertEqual(path, "/v1/chat/completions")
+        image_url = payload["messages"][0]["content"][1]["image_url"]["url"]
+        self.assertEqual(base64.b64decode(image_url.split(",", 1)[1]), frame.preview_jpeg)
+
+    async def test_busy_and_changed_description_do_not_overwrite(self):
+        stream = SimulatedStream(capacity=1)
+        frame = stream.capture()
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream):
+            task = asyncio.create_task(mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+            try:
+                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 2))
+                busy = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+                self.assertEqual(busy["reason"], "local_vision_busy")
+                stream.set_description(frame.frame_id, "Manual description")
+            finally:
+                self.server.release.set()
+            result = json.loads(await task)
+            self.assertEqual(result["reason"], "frame_or_description_changed")
+            self.assertEqual(stream.get(frame.frame_id).description, "Manual description")
+
+    async def test_evicted_frame_does_not_get_a_description(self):
+        stream = SimulatedStream(capacity=1)
+        frame = stream.capture()
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream):
+            task = asyncio.create_task(mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+            try:
+                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 2))
+                replacement = stream.capture()
+            finally:
+                self.server.release.set()
+            result = json.loads(await task)
+            self.assertEqual(result["reason"], "frame_or_description_changed")
+            self.assertIsNone(stream.get(replacement.frame_id).description)
+
+    async def test_replaced_stream_does_not_receive_a_stale_description(self):
+        stream = SimulatedStream()
+        frame = stream.capture()
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream):
+            task = asyncio.create_task(mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+            try:
+                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 2))
+                with patch.object(mcp_server, "_simulated_stream", SimulatedStream()):
+                    self.server.release.set()
+                    result = json.loads(await task)
+            finally:
+                self.server.release.set()
+            self.assertEqual(result["reason"], "local_vision_settings_changed")
+            self.assertIsNone(stream.get(frame.frame_id).description)
+
+    async def test_disabled_never_reads_or_calls_model(self):
+        with patch.dict("os.environ", {**self.env, "ROOM_CONTEXT_SYNTHETIC_VISION": "disabled"}), \
+             patch.object(mcp_server._simulated_stream, "get", side_effect=AssertionError("unexpected read")):
+            result = json.loads(await mcp_server.analyze_simulated_stream_frame("0" * 32))
+        self.assertEqual(result["reason"], "local_vision_disabled")
+        self.assertEqual(self.server.requests, [])
+
+    async def test_http_error_is_reported_without_response_body(self):
+        self.server.status = 400
+        self.server.release.set()
+        stream = SimulatedStream()
+        frame = stream.capture()
+        with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream):
+            result = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+        self.assertEqual(result["reason"], "local_vision_http_400")
+        self.assertNotIn("Синий квадрат", json.dumps(result, ensure_ascii=False))
+        self.assertIsNone(stream.get(frame.frame_id).description)
+
+    def test_archive_description_compare_and_set(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = SyntheticFrameArchive.create(Path(directory) / "frames.sqlite3", frame_limit=1)
+            stream = SimulatedStream(capacity=1, archive=archive)
+            frame = stream.capture()
+            self.assertTrue(stream.set_description(frame.frame_id, "Manual description"))
+            self.assertFalse(stream.set_description(frame.frame_id, "Stale result", expected_description=None))
+            self.assertEqual(stream.get(frame.frame_id).description, "Manual description")
+            other = SimulatedStream()
+            other.capture()
+            replacement = other.capture()
+            with closing(sqlite3.connect(archive.path)) as db:
+                db.execute("UPDATE frames SET preview_jpeg=? WHERE frame_id=?", (replacement.preview_jpeg, frame.frame_id))
+                db.commit()
+            self.assertFalse(stream.set_description(frame.frame_id, "Stale image", expected_frame=frame))
+            self.assertEqual(stream.get(frame.frame_id).description, "Manual description")
+
+    def test_endpoint_rejects_external_and_embedded_credentials(self):
+        for url in ("http://8.8.8.8/v1", "http://localhost/v1", "http://127.0.0.1:80@8.8.8.8/v1",
+                    "http://169.254.169.254/v1", "https://127.0.0.1/v1", "http://127.0.0.1/v1?x=y",
+                    "http://127.0.0.1/v1?", "http://127.0.0.1/v1#"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                _endpoint(url, "synthetic-model")

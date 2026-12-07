@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Iterator
 
 from .home_assistant import MAX_IMAGE_BYTES, validate_still_image
-from .simulated_stream import SimulatedFrame, validate_description
+from .simulated_stream import SimulatedFrame, _ANY_DESCRIPTION, validate_description
 
 
 _APPLICATION_ID = 0x52434246
@@ -181,12 +181,21 @@ class SyntheticFrameArchive:
         return ("(SELECT CASE WHEN length(CAST(description AS BLOB)) <= 256 THEN description END "
                 "FROM frame_descriptions WHERE frame_descriptions.frame_id = frames.frame_id)")
 
-    def set_description(self, frame_id: str, description: str) -> bool:
+    def set_description(self, frame_id: str, description: str, *, expected_description=_ANY_DESCRIPTION,
+                        expected_frame: SimulatedFrame | None = None) -> bool:
         _validate_frame_id(frame_id)
         validate_description(description)
+        if expected_frame is not None and (not isinstance(expected_frame, SimulatedFrame) or expected_frame.frame_id != frame_id):
+            raise ValueError("invalid_expected_frame")
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            if db.execute("SELECT 1 FROM frames WHERE frame_id = ?", (frame_id,)).fetchone() is None:
+            where = "frame_id = ?"
+            params = (frame_id,)
+            if expected_frame is not None:
+                where += " AND original_png = ? AND preview_jpeg = ?"
+                params += (expected_frame.original_png, expected_frame.preview_jpeg)
+            current = db.execute(f"SELECT {self._description_query(db)} FROM frames WHERE {where}", params).fetchone()
+            if current is None or (expected_description is not _ANY_DESCRIPTION and current[0] != expected_description):
                 return False
             db.execute("CREATE TABLE IF NOT EXISTS frame_descriptions "
                        "(frame_id TEXT PRIMARY KEY, description TEXT NOT NULL)")

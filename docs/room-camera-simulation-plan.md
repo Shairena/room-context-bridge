@@ -101,6 +101,18 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An opt-in adapter sends a retained synthetic JPEG preview to a
+caller-configured OpenAI-compatible API on a literal local IPv4 address and
+stores a bounded untrusted text response only if the frame and prior description
+are still current. Local loopback testing used a fake server, not a vision
+model. API access to the user's other computer was unavailable; actual Qwen
+image support and semantic quality remain unverified. The adapter is off by
+default, does not start a model turn, and is not authorized for real photos.
+Independent review passed 31/31 on `c8dbb7d`, then 2/2 on `e1ee8b2` and
+2/2 on `537cfc3` for stream replacement and strict URL delimiters. Configuration
+ABA and memory already allocated by the MCP/JSON parser remain outside these
+guards. Installation and publication are pending.
+
 The synthetic event path reserves a frame ID while claiming
 the event, before frame generation. Claim and reservation roll back together if
 the binding schema cannot be created. A state-finalization error triggers one
@@ -333,7 +345,8 @@ device or model.
 
 ## Next
 
-Develop graphical setup, connect description generation to an appropriate
+Integrate the verified opt-in synthetic vision adapter; then develop graphical
+setup, connect description generation to an appropriate
 vision-capable model, and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport

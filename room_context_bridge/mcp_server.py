@@ -35,6 +35,7 @@ mcp = MCPServer(
 # Only synthetic JPEGs are retained, in this MCP process, not in SQLite.
 _simulated_frames: OrderedDict[tuple[str, int, str], bytes] = OrderedDict()
 _frames_lock = threading.Lock()
+_vision_lock = threading.Lock()
 _MAX_SIMULATED_FRAMES = 4
 _MAX_SIMULATED_FRAME_BYTES = 1024 * 1024
 _simulated_stream = SimulatedStream()
@@ -235,6 +236,52 @@ def describe_simulated_stream_frame(frame_id: str, description: str) -> str:
     except (OSError, sqlite3.Error, ValueError):
         return json.dumps({"available": False, "reason": "description_not_saved"})
     return json.dumps({"available": saved, "reason": "saved" if saved else "simulated_frame_unavailable"})
+
+
+@mcp.tool()
+async def analyze_simulated_stream_frame(frame_id: str, *, force: bool = False) -> str:
+    """Send a retained synthetic preview to the explicitly configured local vision API."""
+    if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
+            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
+            or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
+        return json.dumps({"available": False, "reason": "local_vision_disabled"})
+    if (not isinstance(frame_id, str) or len(frame_id) != 32
+            or any(c not in "0123456789abcdef" for c in frame_id) or type(force) is not bool):
+        return json.dumps({"available": False, "reason": "simulated_frame_unavailable"})
+    if not _vision_lock.acquire(blocking=False):
+        return json.dumps({"available": False, "reason": "local_vision_busy"})
+    try:
+        from .local_vision import describe_jpeg
+        stream = _simulated_stream
+        base_url = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "")
+        model = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "")
+        frame = stream.get(frame_id)
+        if frame is None:
+            return json.dumps({"available": False, "reason": "simulated_frame_unavailable"})
+        if frame.description is not None and not force:
+            return json.dumps({"available": True, "description": frame.description,
+                               "description_trust": "untrusted_caller_claim", "cached": True}, ensure_ascii=False)
+        description = await describe_jpeg(base_url, model, frame.preview_jpeg)
+        if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
+                or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
+                or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"
+                or _simulated_stream is not stream
+                or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "") != base_url
+                or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "") != model):
+            return json.dumps({"available": False, "reason": "local_vision_settings_changed"})
+        if not stream.set_description(frame_id, description, expected_description=frame.description, expected_frame=frame):
+            return json.dumps({"available": False, "reason": "frame_or_description_changed"})
+        return json.dumps({"available": True, "description": description,
+                           "description_trust": "untrusted_model_claim", "cached": False}, ensure_ascii=False)
+    except (OSError, sqlite3.Error, ValueError, VacuumSourceError) as exc:
+        detail = str(exc)
+        known = {"local_vision_configuration_invalid", "local_vision_image_invalid", "local_vision_request_failed",
+                 "local_vision_timeout", "local_vision_unreachable"}
+        http_status = detail.startswith("local_vision_http_") and len(detail) == 21 and detail[-3:].isdigit()
+        reason = detail if isinstance(exc, ValueError) and (detail in known or http_status) else "local_vision_unavailable"
+        return json.dumps({"available": False, "reason": reason})
+    finally:
+        _vision_lock.release()
 
 
 @mcp.tool(structured_output=False)

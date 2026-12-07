@@ -323,6 +323,35 @@ is contacted, but already returned or cached data cannot be revoked. Disabling
 images prevents subsequent resource reads, not an already in-flight read or a
 client's existing cache. The switch does not control unrelated image tools.
 
+For an explicitly configured synthetic-only vision experiment,
+`analyze_simulated_stream_frame` sends one retained JPEG preview to an
+OpenAI-compatible local API and saves the returned description with that same
+frame. It requires `ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`,
+`ROOM_CONTEXT_SYNTHETIC_VISION=enabled`,
+`ROOM_CONTEXT_SYNTHETIC_VISION_URL` (for example `http://127.0.0.1:1234/v1`),
+and `ROOM_CONTEXT_SYNTHETIC_VISION_MODEL`. Images must also be enabled by
+`ROOM_CONTEXT_SIMULATED_STREAM_IMAGES`. Nothing connects by default; the tool
+must be called explicitly. It accepts only literal IPv4 loopback or RFC1918
+HTTP addresses, does not use proxies or follow redirects, and bounds the image
+and streamed-response sizes. Asynchronous operations have a 60-second timeout;
+synchronous library setup or cleanup is not a hard-bounded process deadline.
+It sends no API credentials; an endpoint that
+requires authentication is not supported. Plain HTTP is not encrypted, and a
+private IP is not proof that the server or its downstream processing is local.
+Use only a trusted endpoint and generated images; real camera use requires a
+separate privacy and transport review.
+
+Only one analysis runs at a time; a simultaneous request returns busy. A
+stored description is reused unless `force=true`. At save time the frame bytes
+and description are compared with the initially read values; missing or changed
+values are not overwritten. Changes reverted before this comparison are not
+detected. Configuration and active stream are checked again before saving,
+but there is no atomic configuration lock. The description is untrusted model
+output and may be wrong; a successful API reply
+does not prove the image was understood. The server does not automatically
+analyze frames on movement or start a model turn. A settings change cannot
+retract an image already sent to the endpoint.
+
 `SyntheticFrameArchive` is a separate, explicitly created SQLite archive for
 generated frames. It stores original generated PNG and prepared JPEG bytes
 separately, and inserts and prunes old entries within one transaction. Its
