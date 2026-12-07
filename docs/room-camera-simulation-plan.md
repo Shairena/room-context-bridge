@@ -107,8 +107,9 @@ targeted tests at `ba4770e`, using a fake credential store; its metadata-only
 child `a934403` was source-reviewed. A separate local dummy credential was
 written, read and removed using the real Windows API. The
 credential is bound to the configured endpoint and model; non-loopback HTTP
-still requires per-process consent and remains unencrypted. Installation and
-the user's selected real-key setup remain pending.
+still requires per-process consent and remains unencrypted. Installed `9059e7f`
+and public `54ec6846` share tree `ae0bc00b`; the user's selected real-key setup
+remains pending.
 
 A local synthetic pipeline probe at installed `981b93a` sent a generated
 frame through the Qwen3-VL-2B CPU worker and returned a correct short
