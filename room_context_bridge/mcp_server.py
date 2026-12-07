@@ -102,26 +102,34 @@ def _retained_event_frame(event: dict) -> SimulatedFrame | None:
 
 
 @mcp.tool()
-def get_synthetic_camera_event(event_id: int) -> str:
-    """Return synthetic event metadata; this does not capture an image."""
+def get_synthetic_camera_event(event_id: int, *, text_only: bool = False) -> str:
+    """Return synthetic event metadata; text_only skips decoding saved images."""
+    if type(text_only) is not bool:
+        raise ValueError("invalid_text_only_option")
     store = _store()
     camera = store.synthetic_camera_event(event_id, include_frame_binding=_simulated_stream.archive_enabled) if store else None
     if camera is not None:
         camera = {key: value for key, value in camera.items() if key != "edges"}
         if camera["camera_source"] == "simulated_phone" and _simulated_stream.archive_enabled:
             try:
-                frame = _retained_event_frame(camera)
+                if text_only:
+                    frame_id = camera.get("_frame_id")
+                    frame = next((item for item in _simulated_stream.catalog()
+                                  if item["frame_id"] == frame_id), None) if frame_id else None
+                else:
+                    frame = _retained_event_frame(camera)
             except (OSError, sqlite3.Error, ValueError, VacuumSourceError):
                 frame = None
-            camera["archived_frame"] = "retained" if frame is not None else "unavailable"
+            camera["archived_frame"] = ("metadata_present" if text_only else "retained") if frame is not None else "unavailable"
             if frame is not None:
-                camera["frame_id"] = frame.frame_id
-                camera["frame_received_at"] = frame.received_at
-                camera["description"] = frame.description
+                frame_id = frame["frame_id"] if text_only else frame.frame_id
+                camera["frame_id"] = frame_id
+                camera["frame_received_at"] = frame["received_at"] if text_only else frame.received_at
+                camera["description"] = frame["description"] if text_only else frame.description
                 camera["description_trust"] = "untrusted_caller_claim"
                 if os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") == "enabled":
-                    camera["preview_resource"] = "room-context://synthetic/preview/" + frame.frame_id
-                    camera["original_resource"] = "room-context://synthetic/frame/" + frame.frame_id
+                    camera["preview_resource"] = "room-context://synthetic/preview/" + frame_id
+                    camera["original_resource"] = "room-context://synthetic/frame/" + frame_id
         camera.pop("_frame_id", None)
     return json.dumps({"available": camera is not None, "event": camera}, separators=(",", ":"))
 

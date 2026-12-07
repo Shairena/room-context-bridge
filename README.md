@@ -510,6 +510,12 @@ or incompatible events are explicitly marked. If a result is too large for
 the camera update budget of 1280 UTF-8 bytes, the context reports its event ID
 and `get_synthetic_camera_event` can retrieve event metadata. If the
 initial map leaves insufficient room, the event is retried on a later prompt.
+For a retained simulated-phone event, `get_synthetic_camera_event(event_id,
+text_only=true)` obtains its untrusted description and, when images are enabled,
+resource references from archive metadata without decoding or returning images.
+`archived_frame=metadata_present` does not verify the image bytes: a later resource
+read may fail, including after eviction. This explicit read does not automatically
+deliver a description that appeared after the hook already emitted the event.
 A stalled event can be deferred so later events
 are not blocked, and is delivered if it later completes. Interrupted workers
 may remain marked `processing`; automatic recovery is not implemented. Hook

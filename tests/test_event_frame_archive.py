@@ -62,6 +62,16 @@ class EventFrameArchiveTests(unittest.TestCase):
                 image_url = next(part["image_url"] for part in payload if part["type"] == "input_image")
                 self.assertEqual(base64.b64decode(image_url.split(",", 1)[1]), stream.get(frame_id).preview_jpeg)
                 stream.set_description(frame_id, "Synthetic test description")
+                with patch.object(stream, "get", side_effect=AssertionError("image read")):
+                    text_event = json.loads(mcp_server.get_synthetic_camera_event(2, text_only=True))["event"]
+                    self.assertEqual(text_event["archived_frame"], "metadata_present")
+                    self.assertEqual(text_event["description"], "Synthetic test description")
+                    self.assertEqual(text_event["description_trust"], "untrusted_caller_claim")
+                    self.assertTrue(text_event["preview_resource"].endswith(frame_id))
+                    with patch.dict("os.environ", {"ROOM_CONTEXT_SIMULATED_STREAM_IMAGES": "disabled"}):
+                        disabled = json.loads(mcp_server.get_synthetic_camera_event(2, text_only=True))["event"]
+                        self.assertEqual(disabled["description"], "Synthetic test description")
+                        self.assertNotIn("preview_resource", disabled)
                 reopened = SimulatedStream(capacity=1, archive=SyntheticFrameArchive(root / "frames.sqlite3"))
                 with patch.object(mcp_server, "_simulated_stream", reopened), \
                      patch.object(mcp_server, "_simulated_frames", OrderedDict()):
@@ -83,6 +93,7 @@ class EventFrameArchiveTests(unittest.TestCase):
                     event = json.loads(mcp_server.get_synthetic_camera_event(2))["event"]
                     self.assertEqual(event["archived_frame"], "unavailable")
                     self.assertNotIn("frame_id", event)
+                    self.assertEqual(json.loads(mcp_server.get_synthetic_camera_event(2, text_only=True))["event"]["archived_frame"], "unavailable")
                     self.assertEqual(json.loads(mcp_server.get_simulated_phone_frame(2)[0].text)["reason"],
                                      "synthetic_frame_not_retained")
 
