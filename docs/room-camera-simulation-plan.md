@@ -101,13 +101,28 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
-Both local-vision timeout limits were raised from 60 to 120 seconds, reviewed
-source-only and installed at `bd4d60d`, with public `cf71addf` sharing tree
-`c9065878`. On 2026-12-07 its unpatched adapter described a fresh generated image
-with the official Qwen3-VL-2B Q4 model and Q8 vision projector on two CPU
-threads after a cold start in 81.5 seconds. The former 60-second limit had
-timed out on this host. This single synthetic result does not establish a
-general deadline or real-photo performance. The temporary server was stopped.
+On 2026-12-07 official Qwen3-VL-2B Q4_K_M plus Q8_0 vision projector correctly
+described two generated shape images through an isolated CPU-only Ollama server.
+On this host a fresh request took about 61 s after loading; the former 60 s
+limits timed out. Both limits were raised to 120 seconds, reviewed source-only,
+installed at `bd4d60d` and published at `cf71addf` (tree `c9065878`). The
+unpatched candidate adapter described a fresh generated image after a cold
+start in 81.5 seconds. These simple fixtures do not establish room-scene or
+physical safety performance or a general deadline. The server was stopped; no
+real images were used. The detailed receipt remains in a local probe directory.
+
+An opt-in bounded background worker for future synthetic movement events is
+under review. It is not started by default and does not push descriptions to a
+chat. The parent gate recorded 17 passes and one timing-sensitive failure;
+its duplicate-frame finding was fixed in a child that passed 2/2 focused
+checks. A final combined gate remains pending. Queue overflow, process restart,
+stop during a request, and separate state/archive reads remain limitations.
+
+On 2026-12-07 a manually generated image was sent through an existing Strata
+API-model route. That server returned HTTP 400 saying its vision encoder was
+not enabled; no image description was produced. A separate text-only prompt
+received a response. This observes the Strata route, not the bridge's direct
+API connection or a successful multimodal inference. No real photo was used.
 
 An event-ID-based explicit synthetic vision route was independently checked
 at `7003234` (14/14 targeted tests and a stream-replacement probe), installed
@@ -367,8 +382,11 @@ device or model.
 
 ## Next
 
-Verify the configured local model on a generated image once its API is
-reachable; then develop graphical setup and connect description generation to an appropriate
+Independently verify the combined synthetic worker and timeout changes; preserve
+the earlier timing-sensitive failure as a separate observation. Evaluate more
+varied permitted images before relying on the descriptions.
+Verify the other-computer model on a generated image once vision is enabled;
+then develop graphical setup and connect description generation to an appropriate
 vision-capable model, and investigate actual client refresh behavior. Continue the
 agreed camera and document flow with simulator-first tests.
 Consider sampling the video transport

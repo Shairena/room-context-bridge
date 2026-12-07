@@ -18,6 +18,7 @@ from .home_assistant import read_home_assistant, read_home_assistant_image
 from .home_assistant_grid import CalibrationError, home_assistant_room_state, parse_settings
 from .storage import StaleObservationError, StateStore, default_database_path
 from .simulated_stream import SimulatedFrame, SimulatedStream
+from .synthetic_vision_worker import SyntheticVisionWorker
 from .valetudo_grid import valetudo_room_state
 from .vacuum_sources import VacuumSourceError, read_valetudo, read_xiaomi, valid_device_id
 
@@ -301,6 +302,11 @@ async def _analyze_simulated_stream_frame(frame_id: str, *, force: bool, expecte
 @mcp.tool()
 async def analyze_synthetic_camera_event(event_id: int, *, force: bool = False) -> str:
     """Explicitly describe the retained synthetic frame for a movement event."""
+    return await _analyze_synthetic_camera_event(event_id, force=force)
+
+
+async def _analyze_synthetic_camera_event(event_id: int, *, force: bool, expected_stream=None,
+                                          expected_frame_id: str | None = None) -> str:
     if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
             or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
             or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
@@ -308,6 +314,8 @@ async def analyze_synthetic_camera_event(event_id: int, *, force: bool = False) 
     if type(event_id) is not int or event_id < 1 or type(force) is not bool:
         return json.dumps({"available": False, "reason": "synthetic_event_unavailable"})
     stream = _simulated_stream
+    if expected_stream is not None and stream is not expected_stream:
+        return json.dumps({"available": False, "reason": "local_vision_settings_changed"})
     if not stream.archive_enabled:
         return json.dumps({"available": False, "reason": "synthetic_archive_required"})
     try:
@@ -316,6 +324,8 @@ async def analyze_synthetic_camera_event(event_id: int, *, force: bool = False) 
         if not event or event["status"] != "ready" or event["camera_source"] != "simulated_phone" or not event.get("_frame_id"):
             return json.dumps({"available": False, "reason": "synthetic_event_unavailable"})
         frame_id, captured_at = event["_frame_id"], event["captured_at"]
+        if expected_frame_id is not None and frame_id != expected_frame_id:
+            return json.dumps({"available": False, "reason": "synthetic_event_changed"})
         result = json.loads(await _analyze_simulated_stream_frame(frame_id, force=force, expected_stream=stream))
         if not result.get("available"):
             return json.dumps(result, ensure_ascii=False)
@@ -332,6 +342,50 @@ async def analyze_synthetic_camera_event(event_id: int, *, force: bool = False) 
         return json.dumps(result, ensure_ascii=False)
     except (OSError, sqlite3.Error, ValueError):
         return json.dumps({"available": False, "reason": "synthetic_event_unavailable"})
+
+
+async def _run_automatic_synthetic_vision(event_id: int, frame_id: str, stream) -> dict:
+    return json.loads(await _analyze_synthetic_camera_event(
+        event_id, force=False, expected_stream=stream, expected_frame_id=frame_id))
+
+
+_automatic_synthetic_vision = SyntheticVisionWorker(_run_automatic_synthetic_vision)
+
+
+@mcp.tool()
+def start_synthetic_event_vision(interval_seconds: float = 30) -> str:
+    """Opt in to background vision for future synthetic movement frames."""
+    if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
+            or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
+            or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
+        return json.dumps({"state": "local_vision_disabled"})
+    if not _simulated_stream.archive_enabled:
+        return json.dumps({"state": "synthetic_archive_required"})
+    try:
+        from .local_vision import _endpoint
+        _endpoint(os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", ""),
+                  os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", ""))
+    except ValueError:
+        return json.dumps({"state": "invalid_vision_configuration"})
+    try:
+        state = _automatic_synthetic_vision.start(interval_seconds)
+    except ValueError:
+        return json.dumps({"state": "invalid_interval"})
+    except (OSError, RuntimeError):
+        return json.dumps({"state": "worker_unavailable"})
+    return json.dumps({"state": state})
+
+
+@mcp.tool()
+def stop_synthetic_event_vision() -> str:
+    """Stop accepting work; an already active analysis may finish later."""
+    return json.dumps(_automatic_synthetic_vision.stop())
+
+
+@mcp.tool()
+def get_synthetic_event_vision_status() -> str:
+    """Return background queue counts without image or description data."""
+    return json.dumps(_automatic_synthetic_vision.status())
 
 
 @mcp.tool(structured_output=False)
@@ -559,15 +613,23 @@ def refresh_vacuum_state() -> str:
                     while len(_simulated_frames) > _MAX_SIMULATED_FRAMES:
                         _simulated_frames.popitem(last=False)
 
+            stream = _simulated_stream
+            scheduled = []
+
             def archive_frame(event_id: int, frame_id: str, original: bytes, content_type: str,
                               preview: bytes, captured_at: datetime) -> None:
                 if content_type != "image/png":
                     raise ValueError("synthetic_archive_requires_png")
-                _simulated_stream.retain_generated_frame(original, preview, frame_id=frame_id)
+                stream.retain_generated_frame(original, preview, frame_id=frame_id)
+                submission = _automatic_synthetic_vision.submit(event_id, frame_id, stream)
+                if submission != "not_running":
+                    scheduled.append({"event_id": event_id, "state": submission})
 
             result["synthetic_camera"] = process_synthetic_camera_events(
-                store, on_phone_image=retain_frame if camera_source == "simulated_phone" and not _simulated_stream.archive_enabled else None,
-                on_phone_frame=archive_frame if camera_source == "simulated_phone" and _simulated_stream.archive_enabled else None)
+                store, on_phone_image=retain_frame if camera_source == "simulated_phone" and not stream.archive_enabled else None,
+                on_phone_frame=archive_frame if camera_source == "simulated_phone" and stream.archive_enabled else None)
+            if scheduled:
+                result["synthetic_camera"]["vision_submissions"] = scheduled
         except (OSError, sqlite3.Error, ValueError):
             result["synthetic_camera"] = {"status": "worker_failed"}
     return json.dumps(result)

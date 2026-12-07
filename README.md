@@ -345,6 +345,23 @@ the state and archive reads are separate and may change afterwards. A frame's
 description may be saved even if the event disappears during the request, but
 the tool then does not return it as belonging to that event. This does not
 automatically deliver late descriptions or start a model turn.
+For future movement events in this same MCP process, an operator may explicitly
+call `start_synthetic_event_vision(interval_seconds=30)`. It requires the same
+vision settings and an opted-in synthetic archive. The default is off; starting
+the worker does not contact the endpoint until a new simulated-phone event has
+been archived. At most one analysis is active, with at least the configured
+interval between start times. `get_synthetic_event_vision_status` shows queue,
+failure, overflow and cancellation counts; refresh results identify submitted
+or rejected event IDs. The queue holds at most 16 pending events. Overflow does
+not remove an archived frame, which can still be analyzed explicitly until
+eviction. A busy manual request or failed request is reported, not retried.
+`stop_synthetic_event_vision` rejects further work and clears pending jobs; an
+already claimed job may still begin or finish and save its description after
+stop. Restart is refused until that worker exits. A hung synchronous operation
+can delay exit. Pending jobs are lost when the process exits, and older events
+are not automatically replayed on startup. This worker neither polls a vacuum
+nor pushes descriptions into a chat. Existing retained descriptions remain
+available through explicit tools; they are untrusted claims.
 Use only a trusted endpoint and generated images; real camera use requires a
 separate privacy and transport review.
 

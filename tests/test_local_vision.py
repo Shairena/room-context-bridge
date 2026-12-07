@@ -26,7 +26,7 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers["Content-Length"])
         self.server.requests.append((self.path, json.loads(self.rfile.read(length))))
         self.server.started.set()
-        self.server.release.wait(3)
+        self.server.release.wait(15)
         data = json.dumps({"choices": [{"message": {"content": "Синий квадрат"}}]}, ensure_ascii=False).encode()
         self.send_response(self.server.status)
         self.send_header("Content-Type", "application/json")
@@ -113,7 +113,7 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream):
             task = asyncio.create_task(mcp_server.analyze_simulated_stream_frame(frame.frame_id))
             try:
-                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 2))
+                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 10))
                 busy = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
                 self.assertEqual(busy["reason"], "local_vision_busy")
                 stream.set_description(frame.frame_id, "Manual description")
@@ -129,7 +129,7 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream):
             task = asyncio.create_task(mcp_server.analyze_simulated_stream_frame(frame.frame_id))
             try:
-                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 2))
+                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 10))
                 replacement = stream.capture()
             finally:
                 self.server.release.set()
@@ -143,7 +143,7 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", self.env), patch.object(mcp_server, "_simulated_stream", stream):
             task = asyncio.create_task(mcp_server.analyze_simulated_stream_frame(frame.frame_id))
             try:
-                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 2))
+                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 10))
                 with patch.object(mcp_server, "_simulated_stream", SimulatedStream()):
                     self.server.release.set()
                     result = json.loads(await task)
