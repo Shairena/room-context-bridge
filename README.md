@@ -22,14 +22,21 @@ On Windows, double-click `run-simulator.cmd` for an isolated offline
 demonstration. The launcher does not install dependencies. Alternatively, run:
 
 ```powershell
-& .\.venv\Scripts\python.exe -m room_context_bridge.simulator
+& .\.venv\Scripts\python.exe -m room_context_bridge.full_simulator
 ```
 
-It converts a fictional Valetudo-format map and prints its text grid followed
-by two position updates with synthetic camera-event metadata. It uses a temporary
-database, makes no network requests and does not connect to a phone or model.
-The receipt times and map are fictional. This command does not populate the
-ordinary bridge state.
+It converts a fictional Valetudo-format map and prints its text grid, two
+position updates and a periodic synthetic-frame description delivered to a fake
+recipient. The description is a fixed fixture, not an actual model result. It
+uses temporary databases, makes no network requests and does not connect to a
+phone, model or chat. Map receipt times are fictional; frame receipt time is a
+separate local clock and its physical capture time and position are unknown.
+This command does not populate the ordinary bridge state. The earlier map-only
+demo remains available as `python -m room_context_bridge.simulator`. Run the
+full demo in its own process: it temporarily replaces process environment and
+bridge globals to isolate the fake source, model and recipient. On exit it
+requests both synthetic workers to stop and waits up to five seconds per worker;
+a stuck thread is reported, not forcibly terminated.
 
 The older persistent route below is a different simulator and **does** write
 to the bridge's ordinary local database. Use it only with a separate data

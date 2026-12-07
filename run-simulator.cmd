@@ -6,7 +6,7 @@ if not exist ".venv\Scripts\python.exe" (
     pause
     exit /b 1
 )
-".venv\Scripts\python.exe" -m room_context_bridge.simulator
+".venv\Scripts\python.exe" -m room_context_bridge.full_simulator
 set "result=%errorlevel%"
 pause
 exit /b %result%

@@ -101,6 +101,15 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An offline end-to-end synthetic demo was independently checked at `7e96714`:
+10/10 targeted tests and a CLI smoke produced a fictional map, two movements
+and a fixed description fixture delivered to a fake recipient. A cleanup
+cancellation issue found during review was addressed in child `2ada901`;
+its 3/3 focused tests and synthetic cancellation/failure probes passed. The
+fixture is not model inference. The demo must run in a dedicated process because
+it temporarily replaces environment and bridge globals. No credentials, real
+device, chat or external request were used.
+
 An opt-in relay for periodic synthetic frame descriptions was independently
 checked at `953787a`: 51/51 targeted tests passed using a fake recipient and
 generated data, including delivery without movement. A cleanup race found in
