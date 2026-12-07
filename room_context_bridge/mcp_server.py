@@ -415,6 +415,12 @@ _automatic_synthetic_vision = SyntheticVisionWorker(_run_automatic_synthetic_vis
 @mcp.tool()
 def start_synthetic_event_vision(interval_seconds: float = 30) -> str:
     """Opt in to background vision for future synthetic movement and selected stream frames."""
+    return _start_synthetic_event_vision(interval_seconds, worker=_automatic_synthetic_vision)
+
+
+def _start_synthetic_event_vision(interval_seconds: float, *, worker) -> str:
+    if worker is not _automatic_synthetic_vision:
+        return json.dumps({"state": "local_vision_settings_changed"})
     if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
             or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
             or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
@@ -428,7 +434,7 @@ def start_synthetic_event_vision(interval_seconds: float = 30) -> str:
     except ValueError:
         return json.dumps({"state": "invalid_vision_configuration"})
     try:
-        state = _automatic_synthetic_vision.start(interval_seconds)
+        state = worker.start(interval_seconds)
     except ValueError:
         return json.dumps({"state": "invalid_interval"})
     except (OSError, RuntimeError):
@@ -493,11 +499,20 @@ def get_simulated_stream_original(frame_id: str, include_image: bool = True) -> 
 def start_simulated_stream(interval_seconds: float = 30, frame_limit: int | None = None,
                            *, analyze_frames: bool = False) -> str:
     """Start synthetic frames; the default limit is four or the existing archive limit."""
+    return _start_simulated_stream(interval_seconds, frame_limit, analyze_frames=analyze_frames)
+
+
+def _start_simulated_stream(interval_seconds: float = 30, frame_limit: int | None = None,
+                            *, analyze_frames: bool = False, on_periodic_frame=None, should_continue=None,
+                            expected_stream=None, expected_worker=None) -> str:
     if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
         return json.dumps({"state": "unavailable", "reason": "simulated_phone_not_enabled"})
     if type(analyze_frames) is not bool:
         return json.dumps({"state": "unavailable", "reason": "invalid_analysis_option"})
     stream, worker = _simulated_stream, _automatic_synthetic_vision
+    if ((expected_stream is not None and stream is not expected_stream)
+            or (expected_worker is not None and worker is not expected_worker)):
+        return json.dumps({"state": "unavailable", "reason": "synthetic_source_changed"})
     if analyze_frames and (os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
                            or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"
                            or worker.status()["state"] != "running"):
@@ -507,7 +522,8 @@ def start_simulated_stream(interval_seconds: float = 30, frame_limit: int | None
         if (_simulated_stream is not stream or _automatic_synthetic_vision is not worker
                 or os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
                 or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
-                or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"):
+                or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"
+                or (should_continue is not None and not should_continue())):
             return "disabled"
         return worker.submit(None, frame_id, stream)
 
@@ -516,7 +532,8 @@ def start_simulated_stream(interval_seconds: float = 30, frame_limit: int | None
             interval_seconds, frame_limit,
             enabled=lambda: os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") == "simulated_phone",
             on_capture=submit_frame if analyze_frames else None,
-            on_stop=(lambda: worker.discard_stream_frames(stream)) if analyze_frames else None)
+            on_stop=(lambda: worker.discard_stream_frames(stream)) if analyze_frames else None,
+            on_observation=on_periodic_frame if analyze_frames else None)
     except (OSError, sqlite3.Error):
         return json.dumps({"state": "unavailable", "reason": "simulated_stream_unavailable"})
     return json.dumps(result, separators=(",", ":"))

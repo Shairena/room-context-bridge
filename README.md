@@ -572,6 +572,18 @@ policy. Description messages contain no image links by default; the separate
 links when the image policy allows them. With images disabled, descriptions can
 still be sent but links are omitted. Omitting links does not disable other image
 tools if the global image policy is enabled.
+`--synthetic-periodic-interval SECONDS` additionally opts in to generated
+periodic frames and their text descriptions, even without movement. It requires
+both `--auto-synthetic-vision` and `--include-synthetic-descriptions`; the
+sampler starts only after the selected thread is found. The generated frame ID
+and receipt time are tracked together, while physical position and capture time
+remain unknown. Pending descriptions and acknowledgements are process-local;
+overflow or a failed analysis stops delivery, eviction is counted in the final
+result, and an unknown or rejected receipt is not retried. Restart can lose
+pending work or repeat a description.
+Image links follow the separate opt-in and policy above. Checks against eviction
+and policy changes are best-effort, not atomic with the recipient's read. This
+path uses synthetic frames only; it is not a real phone or delivery guarantee.
 Resource links are resolved by the receiving MCP server, which must separately
 open the same synthetic archive; the launcher's archive setting is not shared
 between processes. Image policy is also per process, so the receiving server

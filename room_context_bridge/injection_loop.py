@@ -13,7 +13,7 @@ from .storage import StateStore
 async def run_injection_loop(*, rpc, store: StateStore, thread_id: str,
                              stop_event: asyncio.Event, interval: float, sync_refresh,
                              include_image: bool = False, inject_fn=inject_room_update,
-                             late_descriptions=None) -> dict:
+                             late_descriptions=None, periodic_descriptions=None) -> dict:
     """Use a caller-selected connection and source; never start either one.
 
     A refresh already running in a thread may finish after stop is requested.
@@ -34,12 +34,25 @@ async def run_injection_loop(*, rpc, store: StateStore, thread_id: str,
         if (not isinstance(late_descriptions, LateSyntheticDescriptions)
                 or late_descriptions.store is not store or late_descriptions.thread_id != thread_id):
             raise ValueError("description_destination_mismatch")
+    if periodic_descriptions is not None:
+        from .periodic_descriptions import PeriodicSyntheticDescriptions
+        if (not isinstance(periodic_descriptions, PeriodicSyntheticDescriptions)
+                or periodic_descriptions.thread_id != thread_id):
+            raise ValueError("description_destination_mismatch")
+
+    expired_periodic = 0
 
     def finish(result: dict) -> dict:
         if late_descriptions is not None:
             pending = late_descriptions.pending_event_ids()
             if pending:
                 result["pending_event_ids"] = pending
+        if periodic_descriptions is not None:
+            pending = periodic_descriptions.pending_frame_ids()
+            if pending:
+                result["pending_periodic_frame_ids"] = pending
+            if expired_periodic:
+                result["expired_periodic_frames"] = expired_periodic
         return result
 
     cycles = 0
@@ -81,8 +94,7 @@ async def run_injection_loop(*, rpc, store: StateStore, thread_id: str,
             else:
                 tracking = late_descriptions.track(binding)
             if tracking == "full":
-                return {"state": "description_queue_full", "event_id": event_id,
-                        "pending_event_ids": late_descriptions.pending_event_ids(), "cycles": cycles}
+                return finish({"state": "description_queue_full", "event_id": event_id, "cycles": cycles})
             if tracking == "unavailable":
                 return finish({"state": "unavailable", "reason": "description_binding_unavailable",
                                "event_id": event_id, "cycles": cycles})
@@ -93,6 +105,14 @@ async def run_injection_loop(*, rpc, store: StateStore, thread_id: str,
             if description["state"] not in {"no_op", "injected", "stopped"}:
                 return finish({**description, "cycles": cycles})
             if description["state"] == "stopped":
+                break
+        if periodic_descriptions is not None:
+            description = await periodic_descriptions.deliver_one(rpc, stop_event)
+            if description["state"] == "expired":
+                expired_periodic += 1
+            elif description["state"] not in {"no_op", "injected", "stopped"}:
+                return finish({**description, "cycles": cycles})
+            elif description["state"] == "stopped":
                 break
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=interval)

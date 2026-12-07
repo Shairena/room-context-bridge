@@ -77,6 +77,12 @@ class SyntheticVisionWorker:
             self._counts["cancelled"] += removed
             return removed
 
+    def has_periodic_frame(self, frame_id: str, stream) -> bool:
+        with self._condition:
+            def matches(job):
+                return job is not None and job[0] is None and job[1] == frame_id and job[2] is stream
+            return matches(self._active) or any(matches(job) for job in self._queue)
+
     def status(self) -> dict:
         with self._condition:
             return self._status()

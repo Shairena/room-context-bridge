@@ -42,7 +42,8 @@ async def _close_proxy(client, process):
 
 async def run_proxy_bridge(*, codex_exe, socket_path, thread_id, store, stop_event,
                            interval, env, include_image=False, late_descriptions=None,
-                           auto_synthetic_vision=False, synthetic_vision_interval=30):
+                           auto_synthetic_vision=False, synthetic_vision_interval=30,
+                           periodic_descriptions=None, synthetic_periodic_interval=None):
     """Use only the supplied socket and loaded thread; do not resume or start turns."""
     if not isinstance(thread_id, str) or not thread_id.strip():
         raise ValueError("thread_id_required")
@@ -59,6 +60,22 @@ async def run_proxy_bridge(*, codex_exe, socket_path, thread_id, store, stop_eve
         if (not isinstance(late_descriptions, LateSyntheticDescriptions)
                 or late_descriptions.store is not store or late_descriptions.thread_id != thread_id):
             raise ValueError("description_destination_mismatch")
+    if periodic_descriptions is not None:
+        from . import mcp_server
+        from .periodic_descriptions import PeriodicSyntheticDescriptions
+        if (not isinstance(periodic_descriptions, PeriodicSyntheticDescriptions)
+                or periodic_descriptions.thread_id != thread_id
+                or periodic_descriptions.stream is not mcp_server._simulated_stream
+                or periodic_descriptions.worker is not mcp_server._automatic_synthetic_vision
+                or not auto_synthetic_vision):
+            raise ValueError("description_destination_mismatch")
+        if (isinstance(synthetic_periodic_interval, bool)
+                or not isinstance(synthetic_periodic_interval, (int, float))
+                or not math.isfinite(synthetic_periodic_interval)
+                or not 0.1 <= synthetic_periodic_interval <= 86400):
+            raise ValueError("invalid_periodic_interval")
+    elif synthetic_periodic_interval is not None:
+        raise ValueError("periodic_descriptions_required")
     if (isinstance(interval, bool) or not isinstance(interval, (int, float))
             or not math.isfinite(interval) or interval <= 0):
         raise ValueError("invalid_interval")
@@ -93,21 +110,40 @@ async def run_proxy_bridge(*, codex_exe, socket_path, thread_id, store, stop_eve
                 if stop_event.is_set():
                     return {"state": "stopped", "cycles": 0}
                 vision_started = False
+                sampler_started = False
+                vision_worker = None
                 if auto_synthetic_vision:
                     from . import mcp_server
-                    vision = json.loads(mcp_server.start_synthetic_event_vision(synthetic_vision_interval))
+                    vision_worker = mcp_server._automatic_synthetic_vision
+                    vision = json.loads(mcp_server._start_synthetic_event_vision(
+                        synthetic_vision_interval, worker=vision_worker))
                     if vision.get("state") != "started":
                         return {"state": "unavailable", "reason": "synthetic_vision_not_started"}
                     vision_started = True
                 try:
+                    if periodic_descriptions is not None:
+                        if stop_event.is_set():
+                            return {"state": "stopped", "cycles": 0}
+                        sampler = json.loads(mcp_server._start_simulated_stream(
+                            synthetic_periodic_interval, analyze_frames=True,
+                            on_periodic_frame=periodic_descriptions.track,
+                            should_continue=lambda: not stop_event.is_set(),
+                            expected_stream=periodic_descriptions.stream,
+                            expected_worker=periodic_descriptions.worker))
+                        sampler_started = sampler.get("state") in {"running", "error"} and sampler.get("reason") != "already_running"
+                        if sampler.get("state") != "running" or sampler.get("reason") == "already_running":
+                            return {"state": "unavailable", "reason": "synthetic_sampler_not_started"}
                     return await run_injection_loop(
                         rpc=client, store=store, thread_id=thread_id, stop_event=stop_event,
                         interval=interval, sync_refresh=functools.partial(refresh_default_store, store),
                         include_image=include_image, late_descriptions=late_descriptions,
+                        periodic_descriptions=periodic_descriptions,
                     )
                 finally:
+                    if sampler_started:
+                        periodic_descriptions.stream.stop_periodic()
                     if vision_started:
-                        mcp_server.stop_synthetic_event_vision()
+                        vision_worker.stop()
             if next_cursor is None:
                 return {"state": "rejected", "reason": "thread_not_loaded"}
             if not next_cursor or next_cursor in seen:

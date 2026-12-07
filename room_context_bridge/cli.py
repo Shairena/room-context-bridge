@@ -48,6 +48,14 @@ async def _run(args) -> dict:
             from .late_descriptions import LateSyntheticDescriptions
             late_descriptions = LateSyntheticDescriptions(store, args.thread,
                                                           include_image_links=args.include_synthetic_image_links)
+        periodic_interval = getattr(args, "synthetic_periodic_interval", None)
+        periodic_descriptions = None
+        if periodic_interval is not None:
+            from . import mcp_server
+            from .periodic_descriptions import PeriodicSyntheticDescriptions
+            periodic_descriptions = PeriodicSyntheticDescriptions(
+                mcp_server._simulated_stream, args.thread, include_image_links=args.include_synthetic_image_links,
+                worker=mcp_server._automatic_synthetic_vision)
         proxy_env = {key: os.environ[key] for key in (
             "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH", "PATHEXT", "COMSPEC",
             "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "CODEX_HOME",
@@ -57,6 +65,7 @@ async def _run(args) -> dict:
             store=store, stop_event=stop, interval=args.interval, env=proxy_env,
             include_image=args.include_synthetic_image, late_descriptions=late_descriptions,
             auto_synthetic_vision=args.auto_synthetic_vision, synthetic_vision_interval=args.synthetic_vision_interval,
+            periodic_descriptions=periodic_descriptions, synthetic_periodic_interval=periodic_interval,
         )
     finally:
         signal.signal(signal.SIGINT, previous_handler)
@@ -86,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
                       help="use a key stored in Windows Credential Manager")
     parser.add_argument("--synthetic-vision-interval", type=_interval, default=30,
                         help="minimum seconds between synthetic vision starts")
+    parser.add_argument("--synthetic-periodic-interval", type=_interval,
+                        help="opt in to periodic synthetic frames and description delivery")
     args = parser.parse_args(argv)
     if not args.codex_exe.strip() or not args.socket.strip() or not args.thread.strip():
         parser.error("explicit executable, socket and thread are required")
@@ -99,6 +110,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--synthetic-frame-limit requires an archive and must be between 1 and 16")
     if args.synthetic_vision_interval > 86400:
         parser.error("--synthetic-vision-interval must not exceed 86400 seconds")
+    if args.synthetic_periodic_interval is not None:
+        if not 0.1 <= args.synthetic_periodic_interval <= 86400:
+            parser.error("--synthetic-periodic-interval must be between 0.1 and 86400 seconds")
+        if not args.auto_synthetic_vision or not args.include_synthetic_descriptions:
+            parser.error("periodic synthetic descriptions require auto vision and description delivery")
     if args.include_synthetic_image_links and not args.include_synthetic_descriptions:
         parser.error("synthetic image links require --include-synthetic-descriptions")
     if (args.prompt_vision_key or args.use_saved_vision_key) and not args.auto_synthetic_vision:

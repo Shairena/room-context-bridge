@@ -101,6 +101,15 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An opt-in relay for periodic synthetic frame descriptions was independently
+checked at `953787a`: 51/51 targeted tests passed using a fake recipient and
+generated data, including delivery without movement. A cleanup race found in
+that parent was addressed in child `adfe801`; 8/8 targeted proxy tests and a
+separate replacement probe passed for the child. Pending work is bounded but
+not persistent, unknown receipts are not retried, and the result does not prove
+delivery to a real chat or interpretation by a model. No real device, model
+endpoint or credential was used.
+
 A Windows launcher runs the isolated offline simulator after dependencies are
 installed. Periodic synthetic frames can optionally be analyzed through the
 bounded vision queue. Independent checks at `5efa5be` passed 32/32 targeted

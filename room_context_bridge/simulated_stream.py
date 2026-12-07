@@ -152,7 +152,7 @@ class SimulatedStream:
                               frame.preview_jpeg, frame.edges, frame.description)
 
     def start_periodic(self, interval: float = 30, capacity: int | None = None, *, enabled=lambda: True,
-                       on_capture=None, on_stop=None) -> dict:
+                       on_capture=None, on_stop=None, on_observation=None) -> dict:
         if (isinstance(interval, bool) or not isinstance(interval, (int, float))
                 or interval < 0.1 or interval > threading.TIMEOUT_MAX or not math.isfinite(interval)):
             raise ValueError("invalid_simulated_stream_interval")
@@ -179,7 +179,8 @@ class SimulatedStream:
             self._analysis_queued = self._analysis_skipped = 0
             self._analysis_cancelled = 0
             self._on_stop = on_stop
-            self._worker = threading.Thread(target=self._sample, args=(self._stop, interval, enabled, on_capture),
+            self._worker = threading.Thread(target=self._sample,
+                                            args=(self._stop, interval, enabled, on_capture, on_observation),
                                             name="synthetic-frame-sampler", daemon=True)
             try:
                 self._worker.start()
@@ -196,7 +197,7 @@ class SimulatedStream:
                         self._receipt_clocks.popitem(last=False)
             return self._status_locked()
 
-    def _sample(self, stop: threading.Event, interval: float, enabled, on_capture) -> None:
+    def _sample(self, stop: threading.Event, interval: float, enabled, on_capture, on_observation) -> None:
         try:
             while not stop.is_set() and enabled():
                 frame = self.capture()
@@ -208,6 +209,8 @@ class SimulatedStream:
                     if frame is not None and on_capture is not None:
                         try:
                             queued = not stop.is_set() and enabled() and on_capture(frame.frame_id) == "queued"
+                            if queued and on_observation is not None:
+                                on_observation(frame.frame_id, frame.received_at)
                         except Exception:
                             queued = False
                         if queued:
