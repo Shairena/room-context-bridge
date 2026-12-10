@@ -101,6 +101,14 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+A synthetic-only camera-view overlay was independently checked at `59bd18c`
+(26/26 targeted tests) and final numeric-boundary child `d900e33` (5/5 focused
+tests). It uses explicitly supplied fictional camera pose, direction,
+field-of-view angle and range on a fixed synthetic grid. Missing geometry is
+unknown; physical pose, visibility and occlusion are not established. The
+final check rejected collapsed cell centers and lossy integer input while
+accepting the adjacent representable grid.
+
 One local synthetic preview-detail run compared five size/quality combinations
 using generated black lines. On this fixture, reducing dimensions reduced the
 measured peak contrast of the thinnest line; JPEG quality changed the measured

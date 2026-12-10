@@ -12,6 +12,7 @@ from datetime import datetime
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Image
 from mcp_types import ImageContent, TextContent
+from pydantic import StrictFloat, StrictInt
 
 from .context import MAX_MAP_CONTEXT_BYTES, render_context
 from .home_assistant import read_home_assistant, read_home_assistant_image
@@ -452,6 +453,31 @@ def stop_synthetic_event_vision() -> str:
 def get_synthetic_event_vision_status() -> str:
     """Return background queue counts without image or description data."""
     return json.dumps(_automatic_synthetic_vision.status())
+
+
+@mcp.tool()
+def get_synthetic_camera_view(x_m: StrictInt | StrictFloat | None = None,
+                              y_m: StrictInt | StrictFloat | None = None,
+                              yaw_rad: StrictInt | StrictFloat | None = None,
+                              fov_rad: StrictInt | StrictFloat | None = None,
+                              range_m: StrictInt | StrictFloat | None = None) -> str:
+    """Overlay explicitly supplied fictional camera geometry on a fixed synthetic map."""
+    if os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone":
+        return json.dumps({"available": False, "reason": "simulated_phone_not_enabled"})
+    from .synthetic import SYNTHETIC_MAP
+    from .synthetic_camera_view import synthetic_camera_view
+
+    try:
+        result = synthetic_camera_view(SYNTHETIC_MAP.layout, x_m=x_m, y_m=y_m, yaw_rad=yaw_rad,
+                                       fov_rad=fov_rad, range_m=range_m)
+    except ValueError:
+        return json.dumps({"available": False, "reason": "invalid_synthetic_camera_geometry"})
+    if result["available"]:
+        result["map_id"] = SYNTHETIC_MAP.id
+        result["base_map_source"] = "fixed_synthetic_fixture_not_current_state"
+        result["base_rows_top_to_bottom"] = list(SYNTHETIC_MAP.layout.rows)
+        result["base_legend"] = dict(SYNTHETIC_MAP.layout.legend)
+    return json.dumps(result, separators=(",", ":"))
 
 
 @mcp.tool(structured_output=False)

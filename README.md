@@ -287,6 +287,22 @@ The simulated phone frame goes through the in-memory JPEG/PNG preparation
 helper described below; neither input frame nor prepared JPEG is retained in the
 event database.
 
+`get_synthetic_camera_view` is an explicit, synthetic-only geometry tool. It
+accepts a fictional camera position, yaw, horizontal field-of-view angle and
+display range supplied by the caller; missing values return unknown and an
+invalid supplied value is rejected even when another value is missing. It never
+reads the current room state. Its fixed synthetic base map and separate overlay
+have matching rows; `@` marks the fictional camera cell and `+` marks cell
+centers inside the sector. Yaw zero points along +x and positive yaw rotates
+counterclockwise; cell boundaries are half-open on represented numeric values.
+The range is a drawing limit, not an estimated camera range. Walls and occlusion
+are not computed, sector boundaries are approximate, and no physical pose,
+frame alignment, visibility or navigational safety is established. The tool is disabled unless
+the simulated-phone source is explicitly enabled; no overlay is sent automatically.
+Integers that cannot be represented exactly as floating-point values are rejected.
+Grids whose cell centers collapse onto their boundaries at floating-point
+precision are also rejected.
+
 For a separate synthetic stream experiment, the MCP tools
 `capture_simulated_stream_frame`, `get_latest_simulated_stream_frame` and
 `get_simulated_stream_original` generate a new frame, read the latest one
