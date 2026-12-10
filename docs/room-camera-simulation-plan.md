@@ -101,6 +101,12 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+The reference Qwen3-VL image-budget documentation was checked at upstream
+`96588727`: `camera-representation-evaluation.md` records conditional grid
+arithmetic and explains why processor minimums, runner behavior and model
+usage must be measured before treating it as an actual token count. This is
+source analysis, not a model or image-quality experiment.
+
 The offline demo connects a fake description to each movement event's exact
 preview. Independent frozen verification at `2e2fb975` passed 45/45 targeted
 tests and checked both CLI modes, mismatches, eviction and duplicates. The

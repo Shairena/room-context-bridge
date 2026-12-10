@@ -1,5 +1,35 @@
 # Synthetic Camera Representation Probe
 
+## Qwen3-VL Visual Budget: Conditional Calculation
+
+The [Qwen3-VL reference README](https://github.com/QwenLM/Qwen3-VL/blob/96588727e44c78b25ba03ea03b8e12f7e64fd0da/README.md)
+describes a 32-by-32 spatial factor and configurable image pixel budgets.
+Its [image preparation source](https://github.com/QwenLM/Qwen3-VL/blob/96588727e44c78b25ba03ea03b8e12f7e64fd0da/qwen-vl-utils/src/qwen_vl_utils/vision_process.py)
+rounds image dimensions to a factor and may resize to meet a minimum or maximum
+pixel budget. Sources accessed 2026-12-10.
+
+For illustration only, if that reference-style processor uses a 32-pixel
+factor and leaves the following already-divisible dimensions unchanged, the
+image area divided by 32 x 32 gives these visual-grid counts:
+
+| Processed image | Conditional visual-grid count |
+| --- | ---: |
+| 256 x 192 | 48 |
+| 512 x 384 | 192 |
+| 1024 x 768 | 768 |
+
+These are arithmetic examples, **not measured token usage**. In particular,
+the README's illustrative minimum is 256 x 32 x 32 pixels: under that setting,
+the first two inputs would be enlarged and the table would not apply. Other
+limits can shrink an image. Actual processing, image framing tokens and usage
+reporting depend on the runner, model and configuration; local runner behavior
+has not been measured here. Image bytes, request tokens and the main assistant's
+context are separate quantities. Changing JPEG quality at fixed processed
+dimensions does not change this grid arithmetic, but can change image detail
+and encoded bytes. No accuracy or privacy conclusion follows from the count.
+Measure actual usage and task accuracy under the chosen runner before choosing
+an image size.
+
 ## Preview Detail Probe
 
 `experiments/compare_preview_detail.py` generates one 2048 x 1536 black-line
