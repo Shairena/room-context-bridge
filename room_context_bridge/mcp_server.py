@@ -18,7 +18,7 @@ from .context import MAX_MAP_CONTEXT_BYTES, render_context
 from .home_assistant import read_home_assistant, read_home_assistant_image
 from .home_assistant_grid import CalibrationError, home_assistant_room_state, parse_settings
 from .storage import StaleObservationError, StateStore, default_database_path
-from .simulated_stream import SimulatedFrame, SimulatedStream
+from .simulated_stream import SimulatedFrame, SimulatedStream, synthetic_original_resource
 from .synthetic_vision_worker import SyntheticVisionWorker
 from .valetudo_grid import valetudo_room_state
 from .vacuum_sources import VacuumSourceError, read_valetudo, read_xiaomi, valid_device_id
@@ -178,10 +178,11 @@ def get_synthetic_camera_event(event_id: int, *, text_only: bool = False) -> str
                 camera["frame_id"] = frame_id
                 camera["frame_received_at"] = frame["received_at"] if text_only else frame.received_at
                 camera["description"] = frame["description"] if text_only else frame.description
+                camera["original_mime"] = frame["original_mime"] if text_only else frame.original_mime
                 camera["description_trust"] = "untrusted_caller_claim"
                 if os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") == "enabled":
                     camera["preview_resource"] = "room-context://synthetic/preview/" + frame_id
-                    camera["original_resource"] = "room-context://synthetic/frame/" + frame_id
+                    camera["original_resource"] = synthetic_original_resource(frame_id, camera["original_mime"])
         camera.pop("_frame_id", None)
     return json.dumps({"available": camera is not None, "event": camera}, separators=(",", ":"))
 
@@ -251,8 +252,9 @@ def get_simulated_phone_frame(event_id: int) -> list[TextContent | ImageContent]
         note.update(frame_id=frame.frame_id, description=frame.description,
                     description_trust="untrusted_caller_claim",
                     frame_received_at=frame.received_at,
+                    original_mime=frame.original_mime,
                     preview_resource="room-context://synthetic/preview/" + frame.frame_id,
-                    original_resource="room-context://synthetic/frame/" + frame.frame_id)
+                    original_resource=synthetic_original_resource(frame.frame_id, frame.original_mime))
     return [TextContent(type="text", text=json.dumps(note, separators=(",", ":"))),
             Image(data=data, format="jpeg").to_image_content()]
 
@@ -272,15 +274,18 @@ def _simulated_stream_result(frame: SimulatedFrame | None, *, include_image: boo
                        "description_trust": "untrusted_data" if frame.description else None,
                        "seconds_since_receipt": (max(0.0, round(time.monotonic() - frame.received_monotonic, 3))
                                                  if frame.received_monotonic is not None else None),
-                       "frame_kind": "generated_png_not_phone_original",
+                       "frame_kind": "generated_" + ("png" if frame.original_mime == "image/png" else "jpeg")
+                                     + "_not_phone_original",
+                       "original_mime": frame.original_mime,
                        "image_included": include_image, "image_allowed": image_allowed,
                        "preview_resource": ("room-context://synthetic/preview/" + frame.frame_id) if image_allowed else None,
                        "image_kind": "original" if original else "preview"},
                       separators=(",", ":"))
     content = [TextContent(type="text", text=note)]
     if include_image:
-        content.append(Image(data=frame.original_png if original else frame.preview_jpeg,
-                             format="png" if original else "jpeg").to_image_content())
+        content.append(Image(data=frame.original_bytes if original else frame.preview_jpeg,
+                             format=("png" if frame.original_mime == "image/png" else "jpeg")
+                             if original else "jpeg").to_image_content())
     return content
 
 
@@ -607,7 +612,7 @@ def get_simulated_context_document() -> str:
         entry = {"frame_id": frame["frame_id"], "received_at": frame["received_at"]}
         entry["description"] = frame.get("description")
         if image_allowed:
-            entry["original_resource"] = "room-context://synthetic/frame/" + frame["frame_id"]
+            entry["original_resource"] = synthetic_original_resource(frame["frame_id"], frame["original_mime"])
             entry["preview_resource"] = "room-context://synthetic/preview/" + frame["frame_id"]
         parts.append(json.dumps(entry, separators=(",", ":")))
     return "\n".join(parts)
@@ -631,7 +636,19 @@ def _simulated_frame_resource(frame_id: str) -> SimulatedFrame:
 @mcp.resource("room-context://synthetic/frame/{frame_id}", mime_type="image/png")
 def get_simulated_frame_resource(frame_id: str) -> bytes:
     """Return an exact generated PNG while it remains available and images are enabled."""
-    return _simulated_frame_resource(frame_id).original_png
+    frame = _simulated_frame_resource(frame_id)
+    if frame.original_mime != "image/png":
+        raise ValueError("simulated_frame_unavailable")
+    return frame.original_bytes
+
+
+@mcp.resource("room-context://synthetic/jpeg/{frame_id}", mime_type="image/jpeg")
+def get_simulated_jpeg_resource(frame_id: str) -> bytes:
+    """Return an exact generated JPEG while it remains available and images are enabled."""
+    frame = _simulated_frame_resource(frame_id)
+    if frame.original_mime != "image/jpeg":
+        raise ValueError("simulated_frame_unavailable")
+    return frame.original_bytes
 
 
 @mcp.resource("room-context://synthetic/preview/{frame_id}", mime_type="image/jpeg")
@@ -740,9 +757,7 @@ def refresh_vacuum_state() -> str:
 
             def archive_frame(event_id: int, frame_id: str, original: bytes, content_type: str,
                               preview: bytes, captured_at: datetime) -> None:
-                if content_type != "image/png":
-                    raise ValueError("synthetic_archive_requires_png")
-                stream.retain_generated_frame(original, preview, frame_id=frame_id)
+                stream.retain_generated_frame(original, preview, frame_id=frame_id, original_mime=content_type)
                 submission = _automatic_synthetic_vision.submit(event_id, frame_id, stream)
                 if submission != "not_running":
                     scheduled.append({"event_id": event_id, "state": submission})

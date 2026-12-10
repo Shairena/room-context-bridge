@@ -306,10 +306,10 @@ precision are also rejected.
 For a separate synthetic stream experiment, the MCP tools
 `capture_simulated_stream_frame`, `get_latest_simulated_stream_frame` and
 `get_simulated_stream_original` generate a new frame, read the latest one
-without generating, or retrieve its retained generated PNG by frame ID. They
+without generating, or retrieve its retained generated PNG or JPEG by frame ID. They
 are enabled only when `ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`; no real
 camera or network is accessed. By default four frames are retained in process
-memory, not on disk; restarting the server loses them. The generated PNG is
+memory, not on disk; restarting the server loses them. The generated image is
 not a phone original, and receipt age does not establish a physical capture
 time or pose. No real stream is implemented here.
 `start_simulated_stream` explicitly starts a periodic synthetic sampler;
@@ -323,7 +323,7 @@ second to avoid a busy loop, and the in-memory frame limit is configurable from
 `stopping` until it finishes. Changing the configured source stops further
 periodic captures when the worker checks it on the next cycle. An existing
 in-flight synthetic capture may finish. There is still no real stream, phone,
-local model description or connected real-photo archive.
+or connected real-photo archive; local vision analysis is separately opt-in.
 Setting `ROOM_CONTEXT_SIMULATED_STREAM_IMAGES=disabled` suppresses images from
 these three tools, the synthetic phone-frame and reconstruction tools, and
 the synthetic frame resources. Text and synthetic capture remain available.
@@ -332,7 +332,7 @@ retained data. Unknown values also suppress these image blocks.
 
 The MCP resource `room-context://synthetic/document` provides a fresh text
 snapshot of retained generated-frame IDs and, when images are enabled, MCP
-resource references to their generated PNGs. It requires the simulated phone
+resource references to their generated PNG or JPEG originals. It requires the simulated phone
 source. Room state is excluded unless
 `ROOM_CONTEXT_SIMULATED_DOCUMENT_STATE=enabled` is explicitly set; that option
 reads the configured local state database, which may contain real room data
@@ -446,10 +446,13 @@ analyze frames on movement or start a model turn. A settings change cannot
 retract an image already sent to the endpoint.
 
 `SyntheticFrameArchive` is a separate, explicitly created SQLite archive for
-generated frames. It stores original generated PNG and prepared JPEG bytes
+generated frames. It stores original generated PNG or JPEG and prepared JPEG bytes
 separately, and inserts and prunes old entries within one transaction. Its
 catalog is derived from the same database and uses opaque IDs, not clickable
-links. An application or test may explicitly pass this archive to a
+links. The catalog checks at most the first eight original bytes against the
+stored MIME without returning or decoding the image; this is not full image
+validation. A mismatch makes the catalog unavailable instead of advertising a
+wrong-type link. An application or test may explicitly pass this archive to a
 `SimulatedStream`; normal MCP configuration does not create or enable one.
 Alternatively, start the MCP server with `--synthetic-archive PATH` and
 `ROOM_CONTEXT_CAMERA_SOURCE=simulated_phone`. The path is selected by the local
@@ -477,7 +480,7 @@ coordinated with a running sampler.
 When a synthetic archive is explicitly enabled, claiming a simulated-phone
 movement event reserves a random frame ID in the same transaction. Marking
 the event ready finalizes that binding in a separate state transaction. Its
-exact received synthetic PNG and prepared JPEG are then
+exact received synthetic PNG or JPEG and prepared JPEG are then
 written to the archive, not reconstructed. Event retrieval checks that binding
 and archive availability; retained events expose a frame ID and image resources,
 and the prepared-frame tool can read the JPEG after restart. A missing binding,
@@ -495,9 +498,15 @@ ID, without a new capture. If capture failed, no frame is created or delivered.
 A repeated failure, crash, or hung worker can
 still leave an event in `processing`; automatic recovery after a crash is not
 implemented. Schema-creation failure while claiming rolls back the claim before
-any frame is generated. A JPEG passed through a custom
-synthetic capture callback is not archived in this PNG-only experiment and
-reports a handoff failure. Archive mode does not also retain JPEGs in the
+any frame is generated. A JPEG supplied by a synthetic capture callback is
+stored byte-for-byte, not re-encoded; it may already be compressed and may
+retain EXIF or other source metadata. The preview is separately re-encoded.
+JPEG originals use `room-context://synthetic/jpeg/{frame_id}`, while legacy PNG
+originals retain `room-context://synthetic/frame/{frame_id}`. Old archive
+readers do not understand JPEG originals and can return unavailable or unusable
+PNG links; do not downgrade a synthetic archive containing JPEG originals.
+The legacy SQLite column named `original_png` can contain a JPEG when its
+separate MIME record says so. Archive mode does not also retain JPEGs in the
 legacy event-image cache. With no archive enabled, no binding schema is
 created and the existing process-local event image cache remains in use.
 Stopping while an archive-backed start is still checking its limit cancels that

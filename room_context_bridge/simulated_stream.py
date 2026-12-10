@@ -14,15 +14,37 @@ from datetime import datetime, timezone
 _ANY_DESCRIPTION = object()
 
 
+def synthetic_original_resource(frame_id: str, original_mime: str) -> str:
+    if (not isinstance(frame_id, str) or len(frame_id) != 32
+            or any(char not in "0123456789abcdef" for char in frame_id)):
+        raise ValueError("invalid_synthetic_frame_id")
+    if original_mime == "image/png":
+        return "room-context://synthetic/frame/" + frame_id
+    if original_mime == "image/jpeg":
+        return "room-context://synthetic/jpeg/" + frame_id
+    raise ValueError("invalid_synthetic_original")
+
+
 @dataclass(frozen=True)
 class SimulatedFrame:
     frame_id: str
     received_at: str
     received_monotonic: float | None
-    original_png: bytes
+    original_png: bytes | None
     preview_jpeg: bytes
     edges: str
     description: str | None = None
+    original_jpeg: bytes | None = None
+
+    @property
+    def original_mime(self) -> str:
+        if (self.original_png is None) == (self.original_jpeg is None):
+            raise ValueError("invalid_synthetic_original")
+        return "image/png" if self.original_png is not None else "image/jpeg"
+
+    @property
+    def original_bytes(self) -> bytes:
+        return self.original_png if self.original_mime == "image/png" else self.original_jpeg
 
 
 def validate_description(description: str) -> None:
@@ -32,7 +54,7 @@ def validate_description(description: str) -> None:
 
 
 class SimulatedStream:
-    """Generated PNG and prepared JPEG are retained separately in process memory."""
+    """Generated PNG/JPEG originals and prepared JPEG previews stay separate."""
 
     def __init__(self, *, capacity: int = 4, archive=None):
         if type(capacity) is not int or not 1 <= capacity <= 16:
@@ -80,14 +102,26 @@ class SimulatedStream:
     def archive_enabled(self) -> bool:
         return self._archive is not None
 
-    def retain_generated_frame(self, original_png: bytes, preview_jpeg: bytes, *, frame_id: str | None = None) -> SimulatedFrame:
-        """Retain the supplied synthetic bytes, without generating a replacement."""
+    def retain_generated_frame(self, original_png: bytes, preview_jpeg: bytes, *, frame_id: str | None = None,
+                               original_mime: str = "image/png") -> SimulatedFrame:
+        """Retain supplied bytes; original_png is a legacy argument name."""
         if frame_id is not None and (not isinstance(frame_id, str) or len(frame_id) != 32
                                      or any(c not in "0123456789abcdef" for c in frame_id)):
             raise ValueError("invalid_synthetic_frame_id")
+        if not isinstance(original_mime, str) or original_mime not in {"image/png", "image/jpeg"}:
+            raise ValueError("invalid_synthetic_original")
+        if self._archive is None:
+            from .home_assistant import MAX_IMAGE_BYTES, validate_still_image
+            from .vacuum_sources import VacuumSourceError
+            try:
+                validate_still_image(original_png, original_mime, max_bytes=MAX_IMAGE_BYTES)
+                validate_still_image(preview_jpeg, "image/jpeg", max_bytes=1024 * 1024)
+            except VacuumSourceError:
+                raise ValueError("invalid_synthetic_frame") from None
         received_at, received_monotonic = datetime.now(timezone.utc).isoformat(), time.monotonic()
         frame = SimulatedFrame(frame_id or secrets.token_hex(16), received_at, received_monotonic,
-                               original_png, preview_jpeg, "")
+                               original_png if original_mime == "image/png" else None, preview_jpeg, "",
+                               original_jpeg=original_png if original_mime == "image/jpeg" else None)
         with self._lock:
             if frame.frame_id in self._frames:
                 raise RuntimeError("simulated_frame_id_collision")
@@ -122,7 +156,7 @@ class SimulatedStream:
         with self._lock:
             return [{"frame_id": frame.frame_id, "received_at": frame.received_at,
                      "source": "synthetic_generated", "capture_time": None, "position": None,
-                     "description": frame.description}
+                     "description": frame.description, "original_mime": frame.original_mime}
                     for frame in reversed(self._frames.values())]
 
     def set_description(self, frame_id: str, description: str, *, expected_description=_ANY_DESCRIPTION,
@@ -136,7 +170,8 @@ class SimulatedStream:
         with self._lock:
             frame = self._frames.get(frame_id)
             if (frame is None or (expected_description is not _ANY_DESCRIPTION and frame.description != expected_description)
-                    or (expected_frame is not None and (frame.original_png != expected_frame.original_png
+                    or (expected_frame is not None and (frame.original_bytes != expected_frame.original_bytes
+                                                        or frame.original_mime != expected_frame.original_mime
                                                         or frame.preview_jpeg != expected_frame.preview_jpeg))):
                 return False
             self._frames[frame_id] = replace(frame, description=description)
@@ -149,7 +184,7 @@ class SimulatedStream:
             receipt = self._receipt_clocks.get(frame.frame_id)
         monotonic = receipt[1] if receipt is not None and receipt[0] == frame.received_at else None
         return SimulatedFrame(frame.frame_id, frame.received_at, monotonic, frame.original_png,
-                              frame.preview_jpeg, frame.edges, frame.description)
+                              frame.preview_jpeg, frame.edges, frame.description, frame.original_jpeg)
 
     def start_periodic(self, interval: float = 30, capacity: int | None = None, *, enabled=lambda: True,
                        on_capture=None, on_stop=None, on_observation=None) -> dict:

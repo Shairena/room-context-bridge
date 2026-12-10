@@ -52,10 +52,21 @@ def _validate_edges(edges: str) -> None:
 class ArchivedFrame:
     frame_id: str
     received_at: str
-    original_png: bytes
+    original_png: bytes | None
     preview_jpeg: bytes
     edges: str
     description: str | None = None
+    original_jpeg: bytes | None = None
+
+    @property
+    def original_mime(self) -> str:
+        if (self.original_png is None) == (self.original_jpeg is None):
+            raise ValueError("invalid_synthetic_original")
+        return "image/png" if self.original_png is not None else "image/jpeg"
+
+    @property
+    def original_bytes(self) -> bytes:
+        return self.original_png if self.original_mime == "image/png" else self.original_jpeg
 
 
 class SyntheticFrameArchive:
@@ -148,30 +159,55 @@ class SyntheticFrameArchive:
         _validate_frame_id(frame.frame_id)
         _validate_receipt_time(frame.received_at)
         _validate_edges(frame.edges)
-        validate_still_image(frame.original_png, "image/png", max_bytes=MAX_IMAGE_BYTES)
+        validate_still_image(frame.original_bytes, frame.original_mime, max_bytes=MAX_IMAGE_BYTES)
         validate_still_image(frame.preview_jpeg, "image/jpeg", max_bytes=_MAX_PREVIEW_BYTES)
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT INTO frames (frame_id, received_at, original_png, preview_jpeg, edges) "
-                       "VALUES (?, ?, ?, ?, ?)", (frame.frame_id, frame.received_at, frame.original_png,
+                       "VALUES (?, ?, ?, ?, ?)", (frame.frame_id, frame.received_at, frame.original_bytes,
                                                    frame.preview_jpeg, frame.edges))
+            if frame.original_mime == "image/jpeg":
+                db.execute("CREATE TABLE IF NOT EXISTS frame_original_mime "
+                           "(frame_id TEXT PRIMARY KEY, mime TEXT NOT NULL CHECK (mime = 'image/jpeg'))")
+                db.execute("CREATE TRIGGER IF NOT EXISTS frame_original_mime_cleanup AFTER DELETE ON frames "
+                           "BEGIN DELETE FROM frame_original_mime WHERE frame_id = OLD.frame_id; END")
+                db.execute("INSERT INTO frame_original_mime (frame_id, mime) VALUES (?, ?)",
+                           (frame.frame_id, frame.original_mime))
             self._prune(db)
 
     def catalog(self) -> list[dict]:
         with self._connection(read_only=True) as db:
             descriptions = self._description_query(db)
+            mime = self._original_mime_query(db)
             rows = db.execute("SELECT substr(frame_id, 1, 33), substr(received_at, 1, 65) "
-                              f", {descriptions} FROM frames ORDER BY sequence DESC LIMIT 17").fetchall()
+                              f", {descriptions}, {mime}, substr(original_png, 1, 8) "
+                              "FROM frames ORDER BY sequence DESC LIMIT 17").fetchall()
         if len(rows) > 16:
             raise ValueError("invalid_synthetic_archive")
-        for frame_id, received_at, description in rows:
+        for frame_id, received_at, description, original_mime, signature in rows:
             _validate_frame_id(frame_id)
             _validate_receipt_time(received_at)
+            if original_mime not in {"image/png", "image/jpeg"}:
+                raise ValueError("invalid_synthetic_archive")
+            if ((original_mime == "image/png" and signature != b"\x89PNG\r\n\x1a\n")
+                    or (original_mime == "image/jpeg" and not isinstance(signature, bytes))
+                    or (original_mime == "image/jpeg" and not signature.startswith(b"\xff\xd8\xff"))):
+                raise ValueError("invalid_synthetic_archive")
             if description is not None:
                 validate_description(description)
         return [{"frame_id": frame_id, "received_at": received_at, "source": "synthetic_generated",
-                 "capture_time": None, "position": None, "description": description}
-                for frame_id, received_at, description in rows]
+                 "capture_time": None, "position": None, "description": description, "original_mime": original_mime}
+                for frame_id, received_at, description, original_mime, _signature in rows]
+
+    @staticmethod
+    def _original_mime_query(db: sqlite3.Connection) -> str:
+        present = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='frame_original_mime'").fetchone()
+        if not present:
+            return "'image/png'"
+        return ("CASE WHEN EXISTS (SELECT 1 FROM frame_original_mime WHERE frame_original_mime.frame_id = frames.frame_id) "
+                "THEN (SELECT CASE WHEN length(CAST(mime AS BLOB)) <= 16 THEN mime END "
+                "FROM frame_original_mime WHERE frame_original_mime.frame_id = frames.frame_id) "
+                "ELSE 'image/png' END")
 
     @staticmethod
     def _description_query(db: sqlite3.Connection) -> str:
@@ -193,9 +229,12 @@ class SyntheticFrameArchive:
             params = (frame_id,)
             if expected_frame is not None:
                 where += " AND original_png = ? AND preview_jpeg = ?"
-                params += (expected_frame.original_png, expected_frame.preview_jpeg)
-            current = db.execute(f"SELECT {self._description_query(db)} FROM frames WHERE {where}", params).fetchone()
-            if current is None or (expected_description is not _ANY_DESCRIPTION and current[0] != expected_description):
+                params += (expected_frame.original_bytes, expected_frame.preview_jpeg)
+            current = db.execute(f"SELECT {self._description_query(db)}, {self._original_mime_query(db)} "
+                                 f"FROM frames WHERE {where}", params).fetchone()
+            if (current is None or current[1] not in {"image/png", "image/jpeg"}
+                    or (expected_description is not _ANY_DESCRIPTION and current[0] != expected_description)
+                    or (expected_frame is not None and current[1] != expected_frame.original_mime)):
                 return False
             db.execute("CREATE TABLE IF NOT EXISTS frame_descriptions "
                        "(frame_id TEXT PRIMARY KEY, description TEXT NOT NULL)")
@@ -208,24 +247,27 @@ class SyntheticFrameArchive:
     def _read(self, frame_id: str | None) -> ArchivedFrame | None:
         with self._connection(read_only=True) as db:
             descriptions = self._description_query(db)
+            mime = self._original_mime_query(db)
             row = db.execute("SELECT substr(frame_id, 1, 33), substr(received_at, 1, 65), "
                              "CASE WHEN length(original_png) BETWEEN 1 AND ? THEN original_png END, "
                              "CASE WHEN length(preview_jpeg) BETWEEN 1 AND ? THEN preview_jpeg END, "
-                             f"substr(edges, 1, 1025), {descriptions} FROM frames "
+                             f"substr(edges, 1, 1025), {descriptions}, {mime} FROM frames "
                              "WHERE sequence = (SELECT sequence FROM frames WHERE (? IS NULL OR frame_id = ?) "
                              "ORDER BY sequence DESC LIMIT 1)",
                              (MAX_IMAGE_BYTES, _MAX_PREVIEW_BYTES, frame_id, frame_id)).fetchone()
         if row is None:
             return None
-        frame = ArchivedFrame(*row)
-        if frame.original_png is None or frame.preview_jpeg is None:
+        frame_id, received_at, original, preview, edges, description, original_mime = row
+        if original is None or preview is None or original_mime not in {"image/png", "image/jpeg"}:
             raise ValueError("invalid_synthetic_archive")
+        frame = ArchivedFrame(frame_id, received_at, original if original_mime == "image/png" else None,
+                              preview, edges, description, original if original_mime == "image/jpeg" else None)
         _validate_frame_id(frame.frame_id)
         _validate_receipt_time(frame.received_at)
         _validate_edges(frame.edges)
         if frame.description is not None:
             validate_description(frame.description)
-        validate_still_image(frame.original_png, "image/png", max_bytes=MAX_IMAGE_BYTES)
+        validate_still_image(frame.original_bytes, frame.original_mime, max_bytes=MAX_IMAGE_BYTES)
         validate_still_image(frame.preview_jpeg, "image/jpeg", max_bytes=_MAX_PREVIEW_BYTES)
         return frame
 

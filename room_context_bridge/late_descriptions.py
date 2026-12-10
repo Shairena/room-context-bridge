@@ -7,7 +7,7 @@ import json
 import os
 
 from .app_server_inject import _receipt_state
-from .simulated_stream import validate_description
+from .simulated_stream import synthetic_original_resource, validate_description
 from .storage import default_database_path
 
 
@@ -130,6 +130,7 @@ class LateSyntheticDescriptions:
                     or current.get("status") != "ready" or current.get("camera_source") != "simulated_phone"
                     or current.get("archived_frame") != "metadata_present" or current.get("frame_id") != frame_id
                     or current.get("captured_at") != event.get("captured_at")
+                    or current.get("original_mime") != event.get("original_mime")
                     or current.get("description") != event["description"]):
                 continue
             note = {"kind": "synthetic_frame_description", "event_id": event_id, "frame_id": frame_id,
@@ -139,9 +140,9 @@ class LateSyntheticDescriptions:
             if self._include_image_links and os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") == "enabled":
                 if current.get("preview_resource") == preview:
                     note["preview_resource"] = preview
-                original = "room-context://synthetic/frame/" + frame_id
-                if current.get("original_resource") == original:
-                    note["original_resource"] = original
+                originals = {synthetic_original_resource(frame_id, mime) for mime in ("image/png", "image/jpeg")}
+                if current.get("original_resource") in originals:
+                    note["original_resource"] = current["original_resource"]
             if stop_event.is_set():
                 return {"state": "stopped"}
             try:

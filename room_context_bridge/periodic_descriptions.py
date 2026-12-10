@@ -10,7 +10,7 @@ from collections import OrderedDict
 from datetime import datetime
 
 from .app_server_inject import _receipt_state
-from .simulated_stream import SimulatedStream, validate_description
+from .simulated_stream import SimulatedStream, synthetic_original_resource, validate_description
 from .synthetic_vision_worker import SyntheticVisionWorker
 
 
@@ -135,7 +135,8 @@ class PeriodicSyntheticDescriptions:
             except Exception:
                 return {"state": "unavailable", "reason": "description_lookup_failed", "frame_id": frame_id}
             if (not current or current.get("received_at") != entry.get("received_at")
-                    or current.get("description") != description):
+                    or current.get("description") != description
+                    or current.get("original_mime") != entry.get("original_mime")):
                 continue
             note = {"kind": "synthetic_periodic_frame_description", "frame_id": frame_id,
                     "received_at": entry.get("received_at"), "description": description,
@@ -144,7 +145,7 @@ class PeriodicSyntheticDescriptions:
             image_policy = os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled")
             if self._include_image_links and image_policy == "enabled":
                 note["preview_resource"] = "room-context://synthetic/preview/" + frame_id
-                note["original_resource"] = "room-context://synthetic/frame/" + frame_id
+                note["original_resource"] = synthetic_original_resource(frame_id, current["original_mime"])
             if stop_event.is_set():
                 return {"state": "stopped"}
             try:

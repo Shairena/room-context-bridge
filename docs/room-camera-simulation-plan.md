@@ -101,6 +101,15 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+A synthetic-only JPEG original-retention path passed 70/70 independent targeted
+tests at `cfc9795`, followed by 5/5 at `914aa2b` and 6/6 at `a58d519` for
+invalid or missing MIME metadata. It preserves generated JPEG bytes and source
+metadata, retains legacy PNG access, exposes MIME-specific resources and removes
+expired metadata with its frame. Missing JPEG MIME no longer advertises a PNG
+link; the catalog checks only a signature, not full image validity. A
+byte-identical received JPEG is not an uncompressed RAW image. No physical phone,
+real photo or user database was used.
+
 A synthetic-only camera-view overlay was independently checked at `59bd18c`
 (26/26 targeted tests) and final numeric-boundary child `d900e33` (5/5 focused
 tests). It uses explicitly supplied fictional camera pose, direction,
@@ -575,6 +584,33 @@ Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
 
 ## Research Notes
 
+- A frame sampled from a live video track is not necessarily a separate
+  full-resolution still capture: [MDN's `grabFrame`](https://developer.mozilla.org/en-US/docs/Web/API/ImageCapture/grabFrame)
+  describes a snapshot of the track. Android's
+  [CameraX `ImageCapture`](https://developer.android.com/media/camera/camerax/take-photo)
+  can request a still and return it to memory or a file. These APIs alone do not
+  specify a remote phone-to-PC command, authenticated pairing, original-frame
+  transport or Redmi 9 behavior. CameraX's experimental
+  [zero-shutter-lag mode](https://developer.android.com/media/camera/camerax/take-photo/zsl)
+  may select a buffered frame closest to the request time; request time alone
+  therefore does not prove a new exposure after the request. Sources accessed
+  2026-12-10.
+- CameraX documentation describes JPEG capture, which is already a compressed
+  encoding; retaining the exact received JPEG avoids *additional* recompression
+  but is not equivalent to RAW or an uncompressed sensor image. Supported RAW
+  output depends on device capability: see the
+  [CameraX format API](https://developer.android.com/reference/androidx/camera/core/ImageCapture)
+  and [release notes](https://developer.android.com/jetpack/androidx/releases/camera)
+  (accessed 2026-12-10). No Redmi 9 capability or actual capture was checked.
+- A browser camera flow requires a secure context and user permission according
+  to [MDN `getUserMedia`](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia);
+  a plain HTTP page served from a different LAN IP is not equivalent to
+  `localhost`. [VDO.Ninja's relay documentation](https://docs.vdo.ninja/common-errors-and-known-issues/relay-candidate-being-selected)
+  describes fallback through TURN, and its
+  [privacy details](https://docs.vdo.ninja/help/privacy-and-security-details)
+  note signaling/STUN/TURN dependencies even for a self-hosted web page unless
+  configured otherwise. Neither a LAN nor a self-hosted page alone proves that
+  every connection stays local. Sources accessed 2026-12-10.
 - Home Assistant documents an [Android IP Webcam integration](https://www.home-assistant.io/integrations/android_ip_webcam/)
   using a separate Android app. Its documented setup starts a local MJPEG
   stream when the user starts the app's server; this is not evidence that the
