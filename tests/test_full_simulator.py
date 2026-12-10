@@ -30,7 +30,10 @@ class FullSimulatorTests(unittest.IsolatedAsyncioTestCase):
             messages = await run_demo(include_images=True)
         notes = [json.loads(text) for text in messages if text.startswith("{")]
         frames = [note for note in notes if note.get("kind") == "synthetic_prepared_frame"]
+        descriptions = [note for note in notes if note.get("kind") == "synthetic_frame_description"]
         self.assertEqual([note["event_id"] for note in frames], [2, 3])
+        self.assertEqual({note["event_id"]: note["frame_id"] for note in frames},
+                         {note["event_id"]: note["frame_id"] for note in descriptions})
         self.assertTrue(all(note["physical_camera"] is False for note in frames))
         self.assertTrue(all("original_resource" not in note and "preview_resource" not in note for note in frames))
         self.assertIn("[SYNTHETIC_IMAGES] matched_jpegs=2; bytes not printed", messages)
@@ -51,6 +54,19 @@ class FullSimulatorTests(unittest.IsolatedAsyncioTestCase):
             await recipient.request("thread/inject_items", {"threadId": "synthetic-recipient",
                                                             "items": [{"output": parts}]})
         self.assertFalse(stop.is_set())
+
+    async def test_fake_recipient_rejects_mismatched_description(self):
+        store, stream = MagicMock(), MagicMock()
+        frame_id = "a" * 32
+        store.synthetic_camera_event.return_value = {"_frame_id": frame_id, "status": "ready",
+                                                     "camera_source": "simulated_phone"}
+        stream.get.return_value.preview_jpeg = b"expected"
+        recipient = _FakeRecipient(asyncio.Event(), store, stream, include_images=False)
+        note = {"kind": "synthetic_frame_description", "physical_camera": False,
+                "event_id": 2, "frame_id": frame_id, "description": "wrong"}
+        with self.assertRaisesRegex(ValueError, "synthetic_description_binding_invalid"):
+            await recipient.request("thread/inject_items", {"threadId": "synthetic-recipient",
+                                    "items": [{"output": [{"type": "input_text", "text": json.dumps(note)}]}]})
 
     async def test_join_failure_does_not_skip_other_worker(self):
         stream, worker = MagicMock(), MagicMock()
@@ -111,9 +127,10 @@ class FullSimulatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("x=2.75m y=1.75m", moves[0])
         self.assertIn("x=3.25m y=1.75m", moves[1])
         notes = [json.loads(text) for text in messages if text.startswith("{")]
-        self.assertEqual(len(notes), 1)
-        self.assertEqual(notes[0]["kind"], "synthetic_periodic_frame_description")
-        self.assertIn("no model analyzed", notes[0]["description"])
-        self.assertEqual(notes[0]["position"], "unknown")
-        self.assertFalse(notes[0]["physical_camera"])
-        self.assertNotIn("preview_resource", notes[0])
+        periodic = [note for note in notes if note.get("kind") == "synthetic_periodic_frame_description"]
+        movement = [note for note in notes if note.get("kind") == "synthetic_frame_description"]
+        self.assertEqual(len(periodic), 1)
+        self.assertEqual({note["event_id"] for note in movement}, {2, 3})
+        self.assertTrue(all("no model inference" in note["description"] for note in notes))
+        self.assertEqual(periodic[0]["position"], "unknown")
+        self.assertTrue(all(note["physical_camera"] is False and "preview_resource" not in note for note in notes))

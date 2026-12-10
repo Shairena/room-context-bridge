@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import base64
 import functools
+import hashlib
 import json
 import os
 import threading
@@ -18,6 +19,7 @@ from unittest.mock import patch
 from . import mcp_server
 from .app_server_inject import inject_room_update
 from .injection_loop import run_injection_loop
+from .late_descriptions import LateSyntheticDescriptions
 from .periodic_descriptions import PeriodicSyntheticDescriptions
 from .simulated_stream import SimulatedStream
 from .simulator import _map_at
@@ -47,6 +49,7 @@ class _FakeRecipient:
         self.include_images = include_images
         self.images_received = 0
         self.image_event_ids: set[int] = set()
+        self.description_bindings: dict[int, str] = {}
         self.messages: list[str] = []
 
     async def request(self, method: str, params: dict) -> dict:
@@ -58,6 +61,23 @@ class _FakeRecipient:
                 or len(images) > 1 or (images and not self.include_images)):
             raise ValueError("unexpected_image_delivery")
         texts = [part["text"] for part in parts if part.get("type") == "input_text"]
+        for text in texts:
+            try:
+                description = json.loads(text)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(description, dict) or description.get("kind") != "synthetic_frame_description":
+                continue
+            event_id, frame_id = description.get("event_id"), description.get("frame_id")
+            if type(event_id) is not int or not isinstance(frame_id, str) or event_id in self.description_bindings:
+                raise ValueError("synthetic_description_binding_invalid")
+            event = self.store.synthetic_camera_event(event_id, include_frame_binding=True)
+            frame = self.stream.get(frame_id)
+            if (description.get("physical_camera") is not False or not event or event.get("status") != "ready"
+                    or event.get("camera_source") != "simulated_phone" or event.get("_frame_id") != frame_id
+                    or frame is None or description.get("description") != _fixture_description(frame.preview_jpeg)):
+                raise ValueError("synthetic_description_binding_invalid")
+            self.description_bindings[event_id] = frame_id
         if images:
             notes = []
             for text in texts:
@@ -99,9 +119,14 @@ class _FakeRecipient:
         if (any("[ROOM_GRID]" in text for text in self.messages)
                 and sum("[PREVIOUS_DISTINCT_POSITION]" in text for text in self.messages) >= 2
                 and any("synthetic_periodic_frame_description" in text for text in self.messages)
+                and len(self.description_bindings) >= 2
                 and (not self.include_images or self.images_received >= 2)):
             self.stop.set()
         return {"result": {}}
+
+
+def _fixture_description(image: bytes) -> str:
+    return "Synthetic fixture SHA256=" + hashlib.sha256(image).hexdigest() + "; no model inference."
 
 
 async def _stop_workers(stream: SimulatedStream, worker: SyntheticVisionWorker, refresh_lock=None) -> None:
@@ -173,6 +198,12 @@ async def run_demo(*, include_images: bool = False) -> list[str]:
         stream = SimulatedStream(archive=archive)
         worker = SyntheticVisionWorker(mcp_server._run_automatic_synthetic_vision)
         relay = PeriodicSyntheticDescriptions(stream, "synthetic-recipient", worker=worker)
+        def lookup_description(lookup_store, event_id):
+            if lookup_store is not store or mcp_server._simulated_stream is not stream:
+                raise ValueError("synthetic_source_changed")
+            return json.loads(mcp_server.get_synthetic_camera_event(event_id, text_only=True))
+
+        late = LateSyntheticDescriptions(store, "synthetic-recipient", lookup=lookup_description)
         stop, position_index = asyncio.Event(), 0
         refresh_lock, refresh_stopping = threading.Lock(), threading.Event()
         rpc = _FakeRecipient(stop, store, stream, include_images=include_images)
@@ -191,8 +222,10 @@ async def run_demo(*, include_images: bool = False) -> list[str]:
                            "received_at": received.isoformat(), "measured_at": None}}
                 store.record(valetudo_room_state(reading), queue_synthetic_camera=True, simulated_phone=True)
 
-                def retain(_event_id, frame_id, original, content_type, preview, _captured_at):
+                def retain(event_id, frame_id, original, content_type, preview, _captured_at):
                     stream.retain_generated_frame(original, preview, frame_id=frame_id, original_mime=content_type)
+                    if worker.submit(event_id, frame_id, stream) != "queued":
+                        raise RuntimeError("synthetic_vision_submission_failed")
 
                 processed = process_synthetic_camera_events(store, on_phone_frame=retain)
                 if processed.get("failed") or processed.get("frame_handoff_failed"):
@@ -204,8 +237,8 @@ async def run_demo(*, include_images: bool = False) -> list[str]:
                 raise ValueError("synthetic_store_changed")
             return mcp_server.get_simulated_phone_frame(event_id)
 
-        async def fake_description(_url, _model, _image):
-            return "Synthetic description fixture; no model analyzed this image."
+        async def fake_description(_url, _model, image):
+            return _fixture_description(image)
 
         environment = {"ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone", "ROOM_CONTEXT_SYNTHETIC_VISION": "enabled",
                        "ROOM_CONTEXT_SIMULATED_STREAM_IMAGES": "enabled",
@@ -227,7 +260,8 @@ async def run_demo(*, include_images: bool = False) -> list[str]:
                     raise RuntimeError("synthetic_sampler_not_started")
                 result = await asyncio.wait_for(run_injection_loop(
                     rpc=rpc, store=store, thread_id="synthetic-recipient", stop_event=stop,
-                    interval=0.05, sync_refresh=refresh, periodic_descriptions=relay, include_image=include_images,
+                    interval=0.05, sync_refresh=refresh, periodic_descriptions=relay, late_descriptions=late,
+                    include_image=include_images,
                     inject_fn=functools.partial(inject_room_update, frame_lookup=lookup)), 10)
                 if result.get("state") != "stopped":
                     raise RuntimeError("synthetic_delivery_incomplete")

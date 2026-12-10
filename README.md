@@ -26,8 +26,11 @@ demonstration. The launcher does not install dependencies. Alternatively, run:
 ```
 
 It converts a fictional Valetudo-format map and prints its text grid, two
-position updates and a periodic synthetic-frame description delivered to a fake
-recipient. The description is a fixed fixture, not an actual model result. It
+position updates, movement-frame descriptions and a separate periodic
+synthetic-frame description delivered to a fake recipient. The descriptions
+are deterministic SHA-256 fixtures of the respective previews, not natural
+language or actual model results. The fake recipient checks each movement
+description against the event, frame and preview. It
 uses temporary databases, makes no network requests and does not connect to a
 phone, model or chat. Map receipt times are fictional; frame receipt time is a
 separate local clock and its physical capture time and position are unknown.
@@ -44,8 +47,9 @@ To additionally exercise JPEG preview delivery to the same in-process fake
 recipient, run `& .\.venv\Scripts\python.exe -m room_context_bridge.full_simulator --images`
 in PowerShell. The default remains text-only. The fake recipient
 checks each preview against its movement-event binding; image bytes and expired
-temporary resource links are not printed. Periodic descriptions remain separate
-fixture data and are not claimed to describe those movement images.
+temporary resource links are not printed. Periodic descriptions refer to a
+separate frame and are not claimed to describe those movement images. Hashes
+are used only to check generated fixtures, not to anonymize photos.
 
 The older persistent route below is a different simulator and **does** write
 to the bridge's ordinary local database. Use it only with a separate data

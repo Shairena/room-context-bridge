@@ -101,6 +101,12 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+The offline demo connects a fake description to each movement event's exact
+preview. Independent frozen verification at `2e2fb975` passed 45/45 targeted
+tests and checked both CLI modes, mismatches, eviction and duplicates. The
+description is a SHA-256 fixture, not natural language, model inference or
+anonymization. No physical source, real model or chat was used.
+
 An opt-in image variant of the offline full simulator passed 35/35 independent
 targeted tests at `04f8481`: generated JPEG previews went only to a fake
 recipient, with matching event/frame bindings, while the default remained
