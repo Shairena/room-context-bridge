@@ -101,6 +101,13 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+One local synthetic preview-detail run compared five size/quality combinations
+using generated black lines. On this fixture, reducing dimensions reduced the
+measured peak contrast of the thinnest line; JPEG quality changed the measured
+value, while alignment was not independently varied. The experiment is in
+`camera-representation-evaluation.md`. This is not a recognition or token-cost
+measurement and has not been independently reproduced.
+
 One local Qwen3-VL attempt on the periodic synthetic pipeline produced the
 fictional map and both expected movements, but its single vision job reported
 `local_vision_request_failed` and no description was delivered. The server log

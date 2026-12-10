@@ -1,5 +1,44 @@
 # Synthetic Camera Representation Probe
 
+## Preview Detail Probe
+
+`experiments/compare_preview_detail.py` generates one 2048 x 1536 black-line
+chart entirely in memory and passes it through the existing phone-image helper.
+It measures `255 - minimum grayscale value` in a 7 x 7 window around the known
+center of each line. In one local run on 2026-12-10 with Python 3.12.13 and
+Pillow 13.0.0, the generated PNG was 12,797 bytes; the JPEG measurements were:
+
+| Max Dimension | JPEG Quality | Dimensions | JPEG Bytes | Peak Contrast For Lines 2, 4, 8, 16, 32 px |
+| ---: | ---: | --- | ---: | --- |
+| 256 | 70 | 256 x 192 | 2,912 | 40, 110, 149, 255, 255 |
+| 512 | 50 | 512 x 384 | 7,069 | 79, 152, 245, 255, 255 |
+| 512 | 70 | 512 x 384 | 7,310 | 75, 148, 245, 255, 255 |
+| 512 | 90 | 512 x 384 | 8,455 | 75, 148, 246, 255, 255 |
+| 1024 | 70 | 1024 x 768 | 20,826 | 149, 244, 255, 255, 254 |
+
+Reproduce from the repository root with Pillow installed:
+
+```powershell
+& .\.venv\Scripts\python.exe -B experiments/compare_preview_detail.py
+```
+
+For this fixture, the two-pixel line's measured contrast increased from 40 to
+75 to 149 as the maximum dimension rose from 256 to 512 to 1024 at quality 70.
+At 512 pixels, the smallest line's contrast was not monotonic in JPEG quality.
+The outcome supports the dimension hypothesis only for this one chart and
+alignment. Resampling, subpixel placement, JPEG blocks, window size and using
+the darkest pixel all affect the result. It does not show whether a model or
+person can identify a feature, how real photographs behave, or how many image
+tokens a model consumes. No model, phone, network or real photo was used.
+These observations have not been independently reproduced and do not select a
+production size or quality.
+
+DeepSeek suggested the line-window experiment from the supplied requirements,
+without web search. Its example treated the helper's return as JPEG bytes;
+the actual helper returns `(edges, jpeg)`, which this script handles explicitly.
+
+## Synthetic Camera Representation Probe
+
 This is one generated 320-by-240 RGB drawing, not a phone photograph. It
 contains a colored rectangle and the word `TEST`. No camera, device, private
 image, model or network is used. Reproduce in a checkout with Pillow installed:
