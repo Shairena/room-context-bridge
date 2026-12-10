@@ -1,14 +1,57 @@
 import asyncio
+import base64
 import json
 import os
 import threading
 import unittest
 from unittest.mock import MagicMock, patch
+from tempfile import TemporaryDirectory
 
-from room_context_bridge.full_simulator import _stop_workers, run_demo
+from room_context_bridge.full_simulator import _DemoTemporaryDirectory, _FakeRecipient, _stop_workers, run_demo
 
 
 class FullSimulatorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_temp_cleanup_failure_preserves_cancellation(self):
+        directory = object.__new__(_DemoTemporaryDirectory)
+        cancellation = asyncio.CancelledError()
+        cancellation.add_note("synthetic_cleanup_unconfirmed:refresh_still_active")
+        with patch.object(TemporaryDirectory, "__exit__", side_effect=PermissionError("private path")):
+            self.assertFalse(directory.__exit__(asyncio.CancelledError, cancellation, None))
+            with self.assertRaisesRegex(RuntimeError, "synthetic_temp_cleanup_unconfirmed") as caught:
+                directory.__exit__(None, None, None)
+        self.assertIn("synthetic_cleanup_unconfirmed:refresh_still_active", cancellation.__notes__)
+        self.assertIn("synthetic_temp_cleanup_unconfirmed", cancellation.__notes__)
+        self.assertNotIn("private path", str(caught.exception))
+
+    async def test_opt_in_previews_are_event_bound_and_not_printed(self):
+        with patch("room_context_bridge.storage.default_database_path", side_effect=AssertionError("default database")), \
+             patch("httpx2.AsyncClient", side_effect=AssertionError("HTTP client")), \
+             patch("urllib.request.urlopen", side_effect=AssertionError("HTTP request")):
+            messages = await run_demo(include_images=True)
+        notes = [json.loads(text) for text in messages if text.startswith("{")]
+        frames = [note for note in notes if note.get("kind") == "synthetic_prepared_frame"]
+        self.assertEqual([note["event_id"] for note in frames], [2, 3])
+        self.assertTrue(all(note["physical_camera"] is False for note in frames))
+        self.assertTrue(all("original_resource" not in note and "preview_resource" not in note for note in frames))
+        self.assertIn("[SYNTHETIC_IMAGES] matched_jpegs=2; bytes not printed", messages)
+        self.assertNotIn("data:image/jpeg;base64,", "\n".join(messages))
+
+    async def test_fake_recipient_rejects_mismatched_preview(self):
+        store, stream, stop = MagicMock(), MagicMock(), asyncio.Event()
+        frame_id = "a" * 32
+        store.synthetic_camera_event.return_value = {"_frame_id": frame_id, "status": "ready",
+                                                     "camera_source": "simulated_phone"}
+        stream.get.return_value.preview_jpeg = b"expected"
+        recipient = _FakeRecipient(stop, store, stream, include_images=True)
+        note = json.dumps({"kind": "synthetic_prepared_frame", "physical_camera": False,
+                           "event_id": 2, "frame_id": frame_id})
+        parts = [{"type": "input_text", "text": note}, {"type": "input_image",
+                 "image_url": "data:image/jpeg;base64," + base64.b64encode(b"wrong").decode()}]
+        with self.assertRaisesRegex(ValueError, "synthetic_image_binding_invalid"):
+            await recipient.request("thread/inject_items", {"threadId": "synthetic-recipient",
+                                                            "items": [{"output": parts}]})
+        self.assertFalse(stop.is_set())
+
     async def test_join_failure_does_not_skip_other_worker(self):
         stream, worker = MagicMock(), MagicMock()
         stream.stop_periodic.return_value = {"state": "stopping"}

@@ -36,7 +36,16 @@ demo remains available as `python -m room_context_bridge.simulator`. Run the
 full demo in its own process: it temporarily replaces process environment and
 bridge globals to isolate the fake source, model and recipient. On exit it
 requests both synthetic workers to stop and waits up to five seconds per worker;
-a stuck thread is reported, not forcibly terminated.
+it also waits up to five seconds for an in-flight synthetic refresh. A stuck
+thread or failed temporary-directory cleanup is reported, not forcibly
+resolved; synthetic temporary files may remain.
+
+To additionally exercise JPEG preview delivery to the same in-process fake
+recipient, run `& .\.venv\Scripts\python.exe -m room_context_bridge.full_simulator --images`
+in PowerShell. The default remains text-only. The fake recipient
+checks each preview against its movement-event binding; image bytes and expired
+temporary resource links are not printed. Periodic descriptions remain separate
+fixture data and are not claimed to describe those movement images.
 
 The older persistent route below is a different simulator and **does** write
 to the bridge's ordinary local database. Use it only with a separate data

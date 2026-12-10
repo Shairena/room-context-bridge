@@ -101,6 +101,16 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+An opt-in image variant of the offline full simulator passed 35/35 independent
+targeted tests at `04f8481`: generated JPEG previews went only to a fake
+recipient, with matching event/frame bindings, while the default remained
+text-only. A stuck-refresh cleanup issue found during that gate was fixed in
+child `1bebe61` and passed 6/6 focused tests and a Windows synthetic SQLite
+probe. A genuinely stuck thread can still leave temporary files; it is not
+forcibly terminated. Periodic fixture descriptions are separate and do not
+claim to describe movement frames. No physical device, real chat, model
+endpoint, credential or user database was used.
+
 A synthetic-only JPEG original-retention path passed 70/70 independent targeted
 tests at `cfc9795`, followed by 5/5 at `914aa2b` and 6/6 at `a58d519` for
 invalid or missing MIME metadata. It preserves generated JPEG bytes and source
