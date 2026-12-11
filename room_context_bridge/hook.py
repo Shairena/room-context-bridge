@@ -43,7 +43,8 @@ def prepare_hook_output(
         trigger = camera["trigger"]
         position = (f"trigger=({trigger['x_m']:.9g},{trigger['y_m']:.9g})m "
                     f"{trigger['time_basis']}_at={trigger['at']} "
-                    f"source={trigger['source']} map={trigger['map_id']} frame_key_vs_current={camera['frame_key_vs_current']}")
+                    f"source={trigger['source']} map={trigger['map_id']} "
+                    f"reasons={','.join(trigger['reasons'])} frame_key_vs_current={camera['frame_key_vs_current']}")
         if camera["camera_source"] == "simulated_phone":
             position += " camera_source=simulated_phone phone_position=unknown"
         if status == "ready":

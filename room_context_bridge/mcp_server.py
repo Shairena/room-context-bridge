@@ -17,7 +17,7 @@ from pydantic import StrictFloat, StrictInt
 from .context import MAX_MAP_CONTEXT_BYTES, render_context
 from .home_assistant import read_home_assistant, read_home_assistant_image
 from .home_assistant_grid import CalibrationError, home_assistant_room_state, parse_settings
-from .storage import StaleObservationError, StateStore, default_database_path
+from .storage import StaleObservationError, StateStore, default_database_path, parse_camera_turn_degrees
 from .simulated_stream import SimulatedFrame, SimulatedStream, synthetic_original_resource
 from .synthetic_vision_worker import SyntheticVisionWorker
 from .valetudo_grid import valetudo_room_state
@@ -712,6 +712,12 @@ def refresh_vacuum_state() -> str:
     camera_source = os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE", "")
     if camera_source not in {"", "synthetic", "simulated_phone"}:
         return json.dumps({"available": False, "reason": "unsupported_camera_source"})
+    turn_degrees = 15.0
+    if camera_source:
+        try:
+            turn_degrees = parse_camera_turn_degrees(os.environ.get("ROOM_CONTEXT_SYNTHETIC_TURN_DEGREES", "15"))
+        except ValueError:
+            return json.dumps({"available": False, "reason": "invalid_synthetic_camera_turn_degrees"})
     if source not in {"valetudo", "home_assistant"}:
         return json.dumps({"available": False, "reason": "configured_grid_source_required"})
     device_id = os.environ.get("ROOM_CONTEXT_VALETUDO_ID" if source == "valetudo" else "ROOM_CONTEXT_HA_ID", "")
@@ -736,7 +742,8 @@ def refresh_vacuum_state() -> str:
             state = home_assistant_room_state(reading, image, settings, source="home-assistant." + device_id)
         store = StateStore()
         changed = store.record(state, queue_synthetic_camera=bool(camera_source),
-                               simulated_phone=(camera_source == "simulated_phone"))
+                               simulated_phone=(camera_source == "simulated_phone"),
+                               camera_turn_degrees=turn_degrees)
     except VacuumSourceError as exc:
         return json.dumps({"available": False, "reason": str(exc)})
     except StaleObservationError:

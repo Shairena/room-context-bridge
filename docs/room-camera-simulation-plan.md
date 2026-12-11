@@ -19,8 +19,9 @@ devices, live maps, credentials, or the user's existing state during simulation.
 - Generate position updates independently of the camera schedule. The desired
   camera route transfers frames to the PC periodically, with an adjustable
   interval (30 seconds is an example, not a fixed decision). A ready-made phone
-  video stream with frame sampling is a candidate; sampling a stream is not the
-  same as triggering a fresh full-resolution camera photo. Capture on a model
+  video stream with frame sampling is the selected approach; its application and
+  safe connection remain unverified. Sampling a stream is not the same as
+  triggering a fresh full-resolution camera photo. Capture on a model
   or user request remains desirable. Pair
   each frame with capture time when available, otherwise receipt time and an
   unknown capture time, plus the nearest known pose. Mark unverified timing or
@@ -53,8 +54,10 @@ devices, live maps, credentials, or the user's existing state during simulation.
   Test expiry, unavailable images, failures, timestamps, retention and any
   interrupted deletion on synthetic inputs before connecting devices.
 
-The capture transport, retention count, analysis trigger, local model and the
-mechanism for granting access to the document are not yet selected. The shared
+The specific stream application and transport, retention count, and mechanism
+for granting access to the document are not yet selected. The current local
+model and event triggers are working choices, not claims about device support.
+The shared
 Telegram guide was read: it describes VDO.Ninja as a video source and Xiaomi
 Home Assistant control for one E5, not a verified map source, timed snapshots,
 local captions or this project's delivery pipeline. Its movement instructions
@@ -100,6 +103,17 @@ States: pending, in progress, completed, negative result, blocked.
    coordinated installation, and MIT publication of the reviewed snapshot.
 
 ## Current
+
+Synthetic event candidate `0a941875` passed 122/122 independent targeted tests:
+position changes, an adjustable 15-degree turn threshold and an immediate
+source-reported moving-to-stopped transition can request one combined frame.
+The map/new-room trigger remains deferred. Actual phone heading, robot stop
+status and a real video stream are not connected. A separate local-model probe
+delivered two generated-frame descriptions to a fake recipient; on the same
+blue-triangle/red-square image the model swapped the attributes once and got
+them right once. This is not a general accuracy rate or a safety guarantee.
+Temporary resource-link strings matched frame IDs, but resource reads and live
+chat delivery were not exercised in that probe.
 
 Tagged model IDs and an explicit short-response option were independently
 checked at `984d531` (35/35 targeted tests). Existing provider behavior remains

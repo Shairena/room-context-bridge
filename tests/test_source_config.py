@@ -18,6 +18,10 @@ class SourceConfigTests(unittest.TestCase):
               "ROOM_CONTEXT_HA_URL": "http://127.0.0.1:1234", "ROOM_CONTEXT_HA_ENTITY": "camera.map",
               "ROOM_CONTEXT_HA_TOKEN": "synthetic-token", "ROOM_CONTEXT_HA_GRID_SETTINGS": json.dumps(settings)}
         cases = [(valetudo, None), (ha, None),
+                 ({**valetudo, "ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone",
+                   "ROOM_CONTEXT_SYNTHETIC_TURN_DEGREES": "30"}, None),
+                 ({**valetudo, "ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone",
+                   "ROOM_CONTEXT_SYNTHETIC_TURN_DEGREES": "nan"}, "invalid_synthetic_camera_turn_degrees"),
                  ({**valetudo, "ROOM_CONTEXT_VALETUDO_ID": "bad id"}, "valetudo_device_id_required"),
                  ({**valetudo, "ROOM_CONTEXT_VALETUDO_URL": "http://user:pass@127.0.0.1"}, "invalid_valetudo_address"),
                  ({**ha, "ROOM_CONTEXT_HA_ID": ""}, "home_assistant_device_id_required"),

@@ -11,6 +11,7 @@ from typing import Any
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _QUALITY = {"ok", "low", "lost", "unknown"}
+_MOTION = {"moving", "stopped", "unknown"}
 
 
 def _require_id(value: str, field: str) -> None:
@@ -141,6 +142,8 @@ class RoomMap:
 
 @dataclass(frozen=True)
 class Pose:
+    """Reported pose; motion_state is explicit and not inferred from coordinates."""
+
     x_m: float
     y_m: float
     heading_rad: float | None
@@ -148,6 +151,7 @@ class Pose:
     source: str
     observed_at: datetime
     time_basis: str = "observed"
+    motion_state: str = "unknown"
 
     def __post_init__(self) -> None:
         _finite(self.x_m, "x_m")
@@ -158,6 +162,8 @@ class Pose:
             raise ValueError("quality must be one of: ok, low, lost, unknown")
         if self.time_basis not in {"observed", "received"}:
             raise ValueError("time_basis must be observed or received")
+        if not isinstance(self.motion_state, str) or self.motion_state not in _MOTION:
+            raise ValueError("motion_state must be moving, stopped or unknown")
         _require_id(self.source, "pose source")
         object.__setattr__(self, "observed_at", _utc(self.observed_at))
 
@@ -214,6 +220,8 @@ class RoomState:
             value["map"]["position_transform_id"] = self.room_map.position_transform_id
         if self.pose.time_basis != "observed":
             value["pose"]["time_basis"] = self.pose.time_basis
+        if self.pose.motion_state != "unknown":
+            value["pose"]["motion_state"] = self.pose.motion_state
         return value
 
     @classmethod
@@ -241,6 +249,7 @@ class RoomState:
                 source=pose_data["source"],
                 observed_at=datetime.fromisoformat(pose_data["observed_at"]),
                 time_basis=pose_data.get("time_basis", "observed"),
+                motion_state=pose_data.get("motion_state", "unknown"),
             )
             return cls(room_map=room_map, pose=pose, node_id=value["node_id"])
         except (KeyError, TypeError) as exc:

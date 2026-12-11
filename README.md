@@ -257,14 +257,31 @@ Real Xiaomi/Home Assistant compatibility is not established.
 ## Synthetic Camera Events
 
 For simulator-only experiments, explicitly set `ROOM_CONTEXT_CAMERA_SOURCE=synthetic`
-in the MCP server environment. A successful `refresh_vacuum_state` then queues
-a synthetic frame when reported `(x,y)` changes between comparable frames; the
-first position, duplicate coordinates, heading-only and map-only changes do not
-trigger a capture. When coordinates differ, a changed or unknown coordinate
-frame and lost position are reported as unavailable, not treated as proven
-physical movement. If coordinates are identical, no event is created even when
-the frame changes; equal numbers alone do not prove the device did not move.
-State and capture request are committed in one SQLite transaction.
+in the MCP server environment. A successful `refresh_vacuum_state` can queue a
+generated frame for a reported coordinate change, a known robot-heading change
+of 15 degrees relative to the previous queued frame, or an explicit transition
+from `moving` to `stopped`. The turn threshold is a working value: set
+`ROOM_CONTEXT_SYNTHETIC_TURN_DEGREES` to a number greater than 0 and at most
+180 to change it. Smaller turns accumulate relative to the last queued capture
+request with known heading, even if that request later fails. Unknown heading,
+lost position, a changed coordinate frame, or recording a state with the camera
+queue disabled resets the reference. Heading change is only a proxy for camera turn if the
+phone is rigidly mounted; it is not a measured physical camera angle. Existing
+Valetudo and Home Assistant converters currently report heading and motion state
+as unknown, so they cannot trigger these two conditions by themselves.
+
+The first observation establishes a baseline. A stop fires once on a reported
+`moving` to `stopped` transition, with no intentional delay; repeated `stopped`
+or a transition from `unknown` does not fire. This is source-reported state,
+not proof that a physical robot has stopped. A source must not infer it merely
+from unchanged coordinates or from a stop command alone. Simultaneous causes
+are combined into one event.
+Map-only changes, including a possible new room, do not trigger a frame yet.
+When coordinates differ across changed or unknown frames, the position reason
+is unverified; a stop can still request a frame with unknown spatial alignment.
+Lost position remains unavailable. Equal numbers alone do not prove the device
+did not move. Event reasons and state are committed in one SQLite transaction;
+older events without recorded reasons report `unknown`.
 For Home Assistant, the state stores a SHA-256 identifier of the configured
 position transform, not its coefficients. It is exposed with map data and is
 not a secret or an anonymization guarantee. Older states without the identifier

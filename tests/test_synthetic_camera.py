@@ -71,7 +71,7 @@ class SyntheticCameraTests(unittest.TestCase):
         self.assertEqual(rows[0][0], "ready")
         self.assertEqual(rows[0][1], "")
 
-    def test_no_capture_for_heading_map_or_duplicate(self):
+    def test_heading_capture_but_no_capture_for_map_or_duplicate(self):
         self.store.record(self.states[0], queue_synthetic_camera=True)
         original = self.states[0]
         heading = replace(original, pose=replace(original.pose, heading_rad=1, observed_at=self.start + timedelta(seconds=1)))
@@ -81,9 +81,10 @@ class SyntheticCameraTests(unittest.TestCase):
         self.store.record(map_only, queue_synthetic_camera=True)
         self.assertFalse(self.store.record(replace(map_only, pose=replace(map_only.pose, observed_at=self.start + timedelta(seconds=3))),
                                            queue_synthetic_camera=True))
-        self.assertEqual(self.store.pending_synthetic_camera_events(), 0)
+        self.assertEqual(self.store.pending_synthetic_camera_events(), 1)
+        self.assertEqual(self.store.synthetic_camera_event(2)["trigger"]["reasons"], ["turn"])
         with closing(sqlite3.connect(self.store.path)) as connection:
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM synthetic_camera_events").fetchone()[0], 0)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM synthetic_camera_events").fetchone()[0], 1)
 
     def test_disabling_source_does_not_remove_queued_events(self):
         self.store.record(self.states[0], queue_synthetic_camera=True)

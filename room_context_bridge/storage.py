@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import secrets
 import sqlite3
@@ -51,6 +52,22 @@ CREATE TABLE IF NOT EXISTS synthetic_camera_deferred (
     history_id INTEGER NOT NULL,
     PRIMARY KEY (session_id, history_id)
 )
+""", """
+CREATE TABLE IF NOT EXISTS synthetic_camera_rotation_reference (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    frame_key TEXT NOT NULL,
+    heading_rad REAL NOT NULL
+)
+""", """
+CREATE TABLE IF NOT EXISTS synthetic_camera_event_reasons (
+    history_id INTEGER PRIMARY KEY,
+    reasons TEXT NOT NULL
+)
+""", """
+CREATE TRIGGER IF NOT EXISTS synthetic_camera_event_reason_cleanup
+AFTER DELETE ON synthetic_camera_events BEGIN
+    DELETE FROM synthetic_camera_event_reasons WHERE history_id=OLD.history_id;
+END
 """)
 
 
@@ -96,6 +113,48 @@ def _camera_status(raw: str) -> tuple[str, str]:
     return raw, "synthetic"
 
 
+def validate_camera_turn_degrees(value: float) -> None:
+    try:
+        valid = (not isinstance(value, bool) and isinstance(value, (int, float))
+                 and math.isfinite(value) and 0 < value <= 180)
+    except OverflowError:
+        valid = False
+    if not valid:
+        raise ValueError("invalid camera turn threshold")
+
+
+def parse_camera_turn_degrees(value: str) -> float:
+    if not isinstance(value, str) or len(value) > 32:
+        raise ValueError("invalid camera turn threshold")
+    try:
+        degrees = float(value)
+    except (ValueError, OverflowError):
+        raise ValueError("invalid camera turn threshold") from None
+    validate_camera_turn_degrees(degrees)
+    return degrees
+
+
+def _set_camera_rotation_reference(connection: sqlite3.Connection, key: str, heading: float) -> None:
+    connection.execute("INSERT INTO synthetic_camera_rotation_reference(singleton, frame_key, heading_rad) VALUES(1, ?, ?) "
+                       "ON CONFLICT(singleton) DO UPDATE SET frame_key=excluded.frame_key, heading_rad=excluded.heading_rad",
+                       (key, heading))
+
+
+def _camera_reasons(connection: sqlite3.Connection, event_id: int) -> list[str]:
+    exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_event_reasons'").fetchone()
+    row = (connection.execute("SELECT reasons FROM synthetic_camera_event_reasons WHERE history_id=?", (event_id,)).fetchone()
+           if exists else None)
+    if row and isinstance(row["reasons"], str) and len(row["reasons"]) <= 128:
+        try:
+            reasons = json.loads(row["reasons"])
+            if (isinstance(reasons, list) and 1 <= len(reasons) <= 3
+                    and all(reason in {"position", "position_unverified", "turn", "stop"} for reason in reasons)):
+                return reasons
+        except (TypeError, ValueError, RecursionError):
+            pass
+    return ["unknown"]
+
+
 class StateStore:
     def __init__(self, db_path: str | Path | None = None, *, create: bool = True):
         self.path = Path(db_path) if db_path is not None else default_database_path()
@@ -124,11 +183,12 @@ class StateStore:
             connection.close()
 
     def record(self, state: RoomState, *, queue_synthetic_camera: bool = False,
-               simulated_phone: bool = False) -> bool:
+               simulated_phone: bool = False, camera_turn_degrees: float = 15.0) -> bool:
         if type(queue_synthetic_camera) is not bool or type(simulated_phone) is not bool:
             raise ValueError("camera options must be boolean")
         if simulated_phone and not queue_synthetic_camera:
             raise ValueError("simulated phone requires camera queue")
+        validate_camera_turn_degrees(camera_turn_degrees)
         state_json = json.dumps(
             state.to_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":")
         )
@@ -144,6 +204,8 @@ class StateStore:
                         "INSERT OR IGNORE INTO synthetic_camera_delivery(session_id, history_id) "
                         "SELECT session_id, COALESCE((SELECT MAX(id) FROM movement_history), 0) FROM hook_delivery"
                     )
+            elif connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='synthetic_camera_rotation_reference'").fetchone():
+                connection.execute("DELETE FROM synthetic_camera_rotation_reference")
             current = connection.execute(
                 "SELECT fingerprint, state_json FROM current_state WHERE singleton = 1"
             ).fetchone()
@@ -154,6 +216,16 @@ class StateStore:
                 if state.pose.observed_at < previous.pose.observed_at:
                     raise StaleObservationError("observation timestamp is older than the current state")
                 if current["fingerprint"] == fingerprint:
+                    if queue_synthetic_camera:
+                        frame_key = _frame_key(state)
+                        heading = state.pose.heading_rad if state.pose.quality != "lost" and frame_key is not None else None
+                        if heading is None:
+                            connection.execute("DELETE FROM synthetic_camera_rotation_reference")
+                        else:
+                            key = json.dumps([frame_key, simulated_phone], separators=(",", ":"))
+                            reference = connection.execute("SELECT frame_key FROM synthetic_camera_rotation_reference WHERE singleton=1").fetchone()
+                            if reference is None or reference["frame_key"] != key:
+                                _set_camera_rotation_reference(connection, key, heading)
                     if state.pose.observed_at > previous.pose.observed_at:
                         connection.execute(
                             "UPDATE current_state SET state_json = ? WHERE singleton = 1",
@@ -166,15 +238,39 @@ class StateStore:
                 "INSERT INTO movement_history(changed_at, state_json) VALUES(?, ?)",
                 (changed_at, state_json),
             )
-            if (queue_synthetic_camera and previous is not None
-                    and (previous.pose.x_m, previous.pose.y_m) != (state.pose.x_m, state.pose.y_m)):
-                compatible = _frame_key(previous) is not None and _frame_key(previous) == _frame_key(state)
+            if queue_synthetic_camera:
+                frame_key = _frame_key(state)
+                reference_key = json.dumps([frame_key, simulated_phone], separators=(",", ":")) if frame_key is not None else None
+                heading = state.pose.heading_rad if state.pose.quality != "lost" and reference_key is not None else None
+                reference = connection.execute("SELECT frame_key, heading_rad FROM synthetic_camera_rotation_reference WHERE singleton=1").fetchone()
+                comparable = (previous is not None and reference is not None
+                              and reference["frame_key"] == reference_key and heading is not None)
+                turn = (comparable and abs(math.remainder(math.remainder(heading, math.tau)
+                                                          - math.remainder(reference["heading_rad"], math.tau), math.tau))
+                        >= math.radians(camera_turn_degrees))
+                position = (previous is not None and
+                            (previous.pose.x_m, previous.pose.y_m) != (state.pose.x_m, state.pose.y_m))
+                previous_key = _frame_key(previous) if previous is not None else None
+                compatible = previous_key is not None and previous_key == frame_key
+                stop = (previous is not None and previous.pose.source == state.pose.source
+                        and previous.pose.motion_state == "moving" and state.pose.motion_state == "stopped")
+                position_reason = "position" if compatible else "position_unverified"
+                reasons = [reason for reason, active in ((position_reason, position), ("turn", turn), ("stop", stop)) if active]
+                if heading is None:
+                    connection.execute("DELETE FROM synthetic_camera_rotation_reference")
+                elif not comparable or reasons:
+                    _set_camera_rotation_reference(connection, reference_key, heading)
+            else:
+                reasons = []
+            if queue_synthetic_camera and reasons:
                 lost = "lost" in {previous.pose.quality, state.pose.quality}
-                status = "position_lost" if lost else "pending" if compatible else "frame_changed"
+                status = "position_lost" if lost else "pending" if compatible or stop else "frame_changed"
                 if simulated_phone:
                     status += "_phone"
                 connection.execute("INSERT INTO synthetic_camera_events(history_id, status) VALUES(?, ?)",
                                    (cursor.lastrowid, status))
+                connection.execute("INSERT INTO synthetic_camera_event_reasons(history_id, reasons) VALUES(?, ?)",
+                                   (cursor.lastrowid, json.dumps(reasons, separators=(",", ":"))))
             connection.execute(
                 "INSERT INTO current_state(singleton, fingerprint, state_json) VALUES(1, ?, ?) "
                 "ON CONFLICT(singleton) DO UPDATE SET "
@@ -325,7 +421,8 @@ class StateStore:
             event["frame_key_vs_current"] = _frame_relation(state, current_state)
             event["trigger"] = {"x_m": state.pose.x_m, "y_m": state.pose.y_m,
                                 "at": state.pose.observed_at.isoformat(), "time_basis": state.pose.time_basis,
-                                "source": state.pose.source, "map_id": state.room_map.id}
+                                "source": state.pose.source, "map_id": state.room_map.id,
+                                "reasons": _camera_reasons(connection, event["history_id"])}
             event["capture_clock"] = "local_wall"
             event["clock_relation"] = "unverified"
             return event
@@ -371,7 +468,8 @@ class StateStore:
             event["frame_key_vs_current"] = _frame_relation(state, current_state)
             event["trigger"] = {"x_m": state.pose.x_m, "y_m": state.pose.y_m,
                                 "at": state.pose.observed_at.isoformat(), "time_basis": state.pose.time_basis,
-                                "source": state.pose.source, "map_id": state.room_map.id}
+                                "source": state.pose.source, "map_id": state.room_map.id,
+                                "reasons": _camera_reasons(connection, event_id)}
             event["capture_clock"] = "local_wall"
             event["clock_relation"] = "unverified"
             return event

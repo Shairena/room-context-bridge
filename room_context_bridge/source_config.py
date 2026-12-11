@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from .home_assistant import validate_home_assistant_configuration
 from .home_assistant_grid import CalibrationError, parse_settings
+from .storage import parse_camera_turn_degrees
 from .vacuum_sources import VacuumSourceError, _valetudo_url, valid_device_id
 
 
@@ -13,8 +14,14 @@ def preflight_source_configuration(env: Mapping[str, str]) -> str | None:
     source = env.get("ROOM_CONTEXT_VACUUM_SOURCE", "")
     if source not in ("valetudo", "home_assistant"):
         return "source_not_configured"
-    if env.get("ROOM_CONTEXT_CAMERA_SOURCE", "") not in ("", "synthetic", "simulated_phone"):
+    camera_source = env.get("ROOM_CONTEXT_CAMERA_SOURCE", "")
+    if camera_source not in ("", "synthetic", "simulated_phone"):
         return "unsupported_camera_source"
+    if camera_source:
+        try:
+            parse_camera_turn_degrees(env.get("ROOM_CONTEXT_SYNTHETIC_TURN_DEGREES", "15"))
+        except ValueError:
+            return "invalid_synthetic_camera_turn_degrees"
     id_key = "ROOM_CONTEXT_VALETUDO_ID" if source == "valetudo" else "ROOM_CONTEXT_HA_ID"
     if not valid_device_id(env.get(id_key, "")):
         return f"{source}_device_id_required"
