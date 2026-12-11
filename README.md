@@ -275,7 +275,8 @@ The first observation establishes a baseline. A stop fires once on a reported
 or a transition from `unknown` does not fire. This is source-reported state,
 not proof that a physical robot has stopped. A source must not infer it merely
 from unchanged coordinates or from a stop command alone. Simultaneous causes
-are combined into one event.
+are combined into one event. An explicitly supplied motion state is part of
+the stored robot state and history even when the camera queue is disabled.
 Map-only changes, including a possible new room, do not trigger a frame yet.
 When coordinates differ across changed or unknown frames, the position reason
 is unverified; a stop can still request a frame with unknown spatial alignment.
