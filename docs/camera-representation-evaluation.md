@@ -22,8 +22,8 @@ These are arithmetic examples, **not measured token usage**. In particular,
 the README's illustrative minimum is 256 x 32 x 32 pixels: under that setting,
 the first two inputs would be enlarged and the table would not apply. Other
 limits can shrink an image. Actual processing, image framing tokens and usage
-reporting depend on the runner, model and configuration; local runner behavior
-has not been measured here. Image bytes, request tokens and the main assistant's
+reporting depend on the runner, model and configuration; reference processor
+behavior has not been measured here. Image bytes, request tokens and the main assistant's
 context are separate quantities. Changing JPEG quality at fixed processed
 dimensions does not change this grid arithmetic, but can change image detail
 and encoded bytes. No accuracy or privacy conclusion follows from the count.
@@ -31,6 +31,39 @@ Measure actual usage and task accuracy under the chosen runner before choosing
 an image size.
 
 ## Preview Detail Probe
+
+### Local Model Observation
+
+On 2026-12-11, `experiments/compare_local_preview.py --run` sent a generated
+five-line chart, not a photograph, to a local Ollama `qwen3.5:2b` through its
+native chat API. The Russian prompt asked how many vertical black lines were
+visible and requested uncertainty when appropriate. The three requests used
+JPEG quality 70, `think=false`, temperature 0 and a 64-token generation limit.
+Server-reported counts are total prompt evaluation counts, not isolated image
+tokens or the receiving assistant's context usage.
+
+| Maximum dimension | JPEG bytes | Prompt evaluation count | Observation |
+| ---: | ---: | ---: | --- |
+| 256 | 2,912 | 84 | Said four lines and incorrectly described equal thickness. |
+| 512 | 7,310 | 228 | Started enumerating lines; the response was cut off. |
+| 1024 | 20,826 | 804 | Said five lines but incorrectly described equal thickness. |
+
+All three responses had `done_reason=length` after 64 generated tokens, so none
+establishes a complete answer. The 1024 result was right on the count in this
+single run, not necessarily in a repeat; the 256 result was wrong on the
+count. This one synthetic image does not establish real-room accuracy or an
+optimal preview size. Reported counts depend on this runner, model and prompt;
+when only the text description is forwarded, these are not tokens charged to
+the receiving model. No real photo, phone or external endpoint was used.
+
+An earlier invocation exited 1 with only a generic unavailable message; it
+did not preserve individual response results or a request count. The console
+encoding was observed as `cp1252`, which cannot encode Cyrillic, so output
+encoding is a plausible explanation but was not proved for that invocation.
+The script was changed to emit ASCII-escaped JSON before the single recorded
+rerun above. The rerun values above were transcribed from tool output; no
+separate raw response log was retained. This observation has not been
+independently reproduced.
 
 `experiments/compare_preview_detail.py` generates one 2048 x 1536 black-line
 chart entirely in memory and passes it through the existing phone-image helper.
