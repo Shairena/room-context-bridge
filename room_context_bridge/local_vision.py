@@ -40,8 +40,12 @@ def _endpoint(base_url: str, model: str) -> str:
         raise ValueError("local_vision_configuration_invalid")
     if any(ord(c) < 33 or ord(c) > 126 for c in base_url) or "?" in base_url or "#" in base_url:
         raise ValueError("local_vision_configuration_invalid")
-    if any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-" for c in model):
+    if any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/:-" for c in model):
         raise ValueError("local_vision_configuration_invalid")
+    if ':' in model:
+        name, tag = model.split(':', 1)
+        if not name or not tag or ':' in tag or '/' in tag:
+            raise ValueError("local_vision_configuration_invalid")
     try:
         url = urlsplit(base_url)
         address = ipaddress.ip_address(url.hostname or "")
@@ -56,11 +60,14 @@ def _endpoint(base_url: str, model: str) -> str:
     return base_url.rstrip("/") + "/chat/completions"
 
 
-async def describe_jpeg(base_url: str, model: str, jpeg: bytes, *, api_key: str | None = None) -> str:
+async def describe_jpeg(base_url: str, model: str, jpeg: bytes, *, api_key: str | None = None,
+                        no_think: bool = False) -> str:
     """Ask only the supplied local endpoint; the returned text is unverified."""
     url = _endpoint(base_url, model)
     if not isinstance(jpeg, bytes) or not 0 < len(jpeg) <= _MAX_IMAGE_BYTES:
         raise ValueError("local_vision_image_invalid")
+    if type(no_think) is not bool:
+        raise ValueError("local_vision_configuration_invalid")
     headers = {"Accept-Encoding": "identity"}
     if api_key is not None:
         validate_api_key(api_key)
@@ -69,6 +76,8 @@ async def describe_jpeg(base_url: str, model: str, jpeg: bytes, *, api_key: str 
         {"type": "text", "text": "Кратко опиши только видимое на изображении по-русски, одной строкой до 100 символов. Не угадывай."},
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")}},
     ]}]}
+    if no_think:
+        payload["reasoning_effort"] = "none"
     try:
         async with asyncio.timeout(_TIMEOUT_SECONDS):
             async with httpx2.AsyncClient(trust_env=False, follow_redirects=False, timeout=_TIMEOUT_SECONDS) as client:

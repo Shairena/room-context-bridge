@@ -101,6 +101,14 @@ States: pending, in progress, completed, negative result, blocked.
 
 ## Current
 
+Tagged model IDs and an explicit short-response option were independently
+checked at `984d531` (35/35 targeted tests). Existing provider behavior remains
+the default, in-flight option changes reject the response, and cached frame
+descriptions are retained until explicitly refreshed or evicted. A separate
+local synthetic-image probe exercised the bridge with a vision model; it does
+not establish real-photo accuracy, physical-camera operation or live chat
+delivery.
+
 The reference Qwen3-VL image-budget documentation was checked at upstream
 `96588727`: `camera-representation-evaluation.md` records conditional grid
 arithmetic and explains why processor minimums, runner behavior and model

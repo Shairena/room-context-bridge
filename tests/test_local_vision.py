@@ -58,7 +58,8 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
         self.env = {"ROOM_CONTEXT_CAMERA_SOURCE": "simulated_phone", "ROOM_CONTEXT_SYNTHETIC_VISION": "enabled",
                     "ROOM_CONTEXT_SIMULATED_STREAM_IMAGES": "enabled",
                     "ROOM_CONTEXT_SYNTHETIC_VISION_URL": f"http://127.0.0.1:{self.server.server_port}/v1",
-                    "ROOM_CONTEXT_SYNTHETIC_VISION_MODEL": "synthetic-model"}
+                    "ROOM_CONTEXT_SYNTHETIC_VISION_MODEL": "synthetic-model",
+                    "ROOM_CONTEXT_SYNTHETIC_VISION_OLLAMA_NO_THINK": "disabled"}
 
     async def test_explicit_synthetic_preview_and_cached_description(self):
         self.server.release.set()
@@ -77,6 +78,7 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.server.authorizations, [None])
         path, payload = self.server.requests[0]
         self.assertEqual(path, "/v1/chat/completions")
+        self.assertNotIn("reasoning_effort", payload)
         image_url = payload["messages"][0]["content"][1]["image_url"]["url"]
         self.assertEqual(base64.b64decode(image_url.split(",", 1)[1]), frame.preview_jpeg)
 
@@ -165,6 +167,45 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
              patch.object(mcp_server._simulated_stream, "get", side_effect=AssertionError("unexpected read")):
             result = json.loads(await mcp_server.analyze_simulated_stream_frame("0" * 32))
         self.assertEqual(result["reason"], "local_vision_disabled")
+        self.assertEqual(self.server.requests, [])
+
+    async def test_tagged_ollama_model_and_short_mode_are_opt_in(self):
+        self.server.release.set()
+        stream = SimulatedStream()
+        frame = stream.capture()
+        env = {**self.env, "ROOM_CONTEXT_SYNTHETIC_VISION_MODEL": "qwen3.5:2b",
+               "ROOM_CONTEXT_SYNTHETIC_VISION_OLLAMA_NO_THINK": "enabled"}
+        with patch.dict("os.environ", env), patch.object(mcp_server, "_simulated_stream", stream):
+            result = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+        self.assertEqual(result["description"], "Синий квадрат")
+        payload = self.server.requests[0][1]
+        self.assertEqual(payload["model"], "qwen3.5:2b")
+        self.assertEqual(payload["reasoning_effort"], "none")
+        self.assertEqual(self.server.authorizations, [None])
+
+    async def test_short_mode_change_during_request_does_not_save(self):
+        stream = SimulatedStream()
+        frame = stream.capture()
+        env = {**self.env, "ROOM_CONTEXT_SYNTHETIC_VISION_OLLAMA_NO_THINK": "enabled"}
+        with patch.dict("os.environ", env), patch.object(mcp_server, "_simulated_stream", stream):
+            task = asyncio.create_task(mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+            try:
+                self.assertTrue(await asyncio.to_thread(self.server.started.wait, 10))
+                with patch.dict("os.environ", {"ROOM_CONTEXT_SYNTHETIC_VISION_OLLAMA_NO_THINK": "disabled"}):
+                    self.server.release.set()
+                    result = json.loads(await task)
+            finally:
+                self.server.release.set()
+            self.assertEqual(result["reason"], "local_vision_settings_changed")
+            self.assertIsNone(stream.get(frame.frame_id).description)
+
+    async def test_invalid_short_mode_does_not_send(self):
+        stream = SimulatedStream()
+        frame = stream.capture()
+        env = {**self.env, "ROOM_CONTEXT_SYNTHETIC_VISION_OLLAMA_NO_THINK": "invalid"}
+        with patch.dict("os.environ", env), patch.object(mcp_server, "_simulated_stream", stream):
+            result = json.loads(await mcp_server.analyze_simulated_stream_frame(frame.frame_id))
+        self.assertEqual(result["reason"], "local_vision_configuration_invalid")
         self.assertEqual(self.server.requests, [])
 
     async def test_http_error_is_reported_without_response_body(self):
@@ -295,3 +336,11 @@ class LocalVisionTests(unittest.IsolatedAsyncioTestCase):
                     "http://127.0.0.1/v1?", "http://127.0.0.1/v1#"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 _endpoint(url, "synthetic-model")
+
+    def test_endpoint_validates_optional_model_tag(self):
+        url = "http://127.0.0.1:11434/v1"
+        self.assertEqual(_endpoint(url, "qwen3.5:2b"), url + "/chat/completions")
+        self.assertEqual(_endpoint(url, "hf.co/example/model:Q4_K_M"), url + "/chat/completions")
+        for model in (":2b", "qwen:", "qwen:2b:extra", "qwen:2b/extra"):
+            with self.subTest(model=model), self.assertRaises(ValueError):
+                _endpoint(url, model)

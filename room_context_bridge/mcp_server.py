@@ -326,6 +326,9 @@ async def _analyze_simulated_stream_frame(frame_id: str, *, force: bool, expecte
             return json.dumps({"available": False, "reason": "local_vision_settings_changed"})
         base_url = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "")
         model = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "")
+        no_think = os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_OLLAMA_NO_THINK", "disabled")
+        if no_think not in {"enabled", "disabled"}:
+            raise ValueError("local_vision_configuration_invalid")
         credential = _vision_session_credential
         if credential is not None and (credential[0] != _endpoint(base_url, model) or credential[1] != model):
             raise ValueError("local_vision_credentials_target_changed")
@@ -335,17 +338,20 @@ async def _analyze_simulated_stream_frame(frame_id: str, *, force: bool, expecte
         if frame.description is not None and not force:
             return json.dumps({"available": True, "description": frame.description,
                                "description_trust": "untrusted_caller_claim", "cached": True}, ensure_ascii=False)
-        if credential is None:
-            description = await describe_jpeg(base_url, model, frame.preview_jpeg)
-        else:
-            description = await describe_jpeg(base_url, model, frame.preview_jpeg, api_key=credential[2])
+        options = {}
+        if credential is not None:
+            options["api_key"] = credential[2]
+        if no_think == "enabled":
+            options["no_think"] = True
+        description = await describe_jpeg(base_url, model, frame.preview_jpeg, **options)
         if (os.environ.get("ROOM_CONTEXT_CAMERA_SOURCE") != "simulated_phone"
                 or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION") != "enabled"
                 or os.environ.get("ROOM_CONTEXT_SIMULATED_STREAM_IMAGES", "enabled") != "enabled"
                 or _simulated_stream is not stream
                 or _vision_session_credential is not credential
                 or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_URL", "") != base_url
-                or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "") != model):
+                or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_MODEL", "") != model
+                or os.environ.get("ROOM_CONTEXT_SYNTHETIC_VISION_OLLAMA_NO_THINK", "disabled") != no_think):
             return json.dumps({"available": False, "reason": "local_vision_settings_changed"})
         if not stream.set_description(frame_id, description, expected_description=frame.description, expected_frame=frame):
             return json.dumps({"available": False, "reason": "frame_or_description_changed"})

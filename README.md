@@ -376,6 +376,15 @@ must be called explicitly. It accepts only literal IPv4 loopback or RFC1918
 HTTP addresses, does not use proxies or follow redirects, and bounds the image
 and streamed-response sizes. Asynchronous operations have a 120-second timeout;
 synchronous library setup or cleanup is not a hard-bounded process deadline.
+Model IDs may include an Ollama tag, for example `qwen3.5:2b`. For an
+Ollama-compatible endpoint that supports it, setting
+`ROOM_CONTEXT_SYNTHETIC_VISION_OLLAMA_NO_THINK=enabled` explicitly sends the
+request option `reasoning_effort=none`; when omitted or `disabled`, the field
+is not sent. Other values are rejected. This is a per-request option, not a
+guarantee that every server or model obeys it. Changing it during a request
+prevents that response from being saved. A frame's existing cached description
+is retained across mode changes; use `force=true` or a new frame to request a
+fresh description.
 By default it sends no API credentials. The optional `--prompt-vision-key`
 launcher or MCP-server argument opens a masked local dialog for a session-only
 Bearer key; the key is not a command argument, MCP tool argument, environment
