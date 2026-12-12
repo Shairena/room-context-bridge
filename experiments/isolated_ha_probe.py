@@ -70,7 +70,7 @@ def isolated(port, mode, timeout):
     env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH", "PATHEXT", "COMSPEC")
            if key in os.environ}
     env["PYTHONPATH"] = str(ROOT)
-    command = [sys.executable, "-B", str(ROOT / "tests" / "owned_cli_job.py"), "--forward-stdin",
+    command = [sys.executable, "-B", str(ROOT / "experiments" / "owned_cli_job.py"), "--forward-stdin",
                sys.executable, "-B", str(Path(__file__).resolve()), "--worker"]
     started = time.monotonic()
     process = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

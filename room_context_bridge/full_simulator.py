@@ -8,9 +8,10 @@ import base64
 import functools
 import hashlib
 import json
+import math
 import os
 import threading
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,9 +45,11 @@ class _DemoTemporaryDirectory(TemporaryDirectory):
 
 
 class _FakeRecipient:
-    def __init__(self, stop: asyncio.Event, store: StateStore, stream: SimulatedStream, *, include_images: bool):
+    def __init__(self, stop: asyncio.Event, store: StateStore, stream: SimulatedStream, *, include_images: bool,
+                 expected_events: frozenset[int] = frozenset({2, 3})):
         self.stop, self.store, self.stream = stop, store, stream
         self.include_images = include_images
+        self.expected_events = expected_events
         self.images_received = 0
         self.image_event_ids: set[int] = set()
         self.description_bindings: dict[int, str] = {}
@@ -119,8 +122,8 @@ class _FakeRecipient:
         if (any("[ROOM_GRID]" in text for text in self.messages)
                 and sum("[PREVIOUS_DISTINCT_POSITION]" in text for text in self.messages) >= 2
                 and any("synthetic_periodic_frame_description" in text for text in self.messages)
-                and len(self.description_bindings) >= 2
-                and (not self.include_images or self.images_received >= 2)):
+                and self.description_bindings.keys() == self.expected_events
+                and (not self.include_images or self.image_event_ids == self.expected_events)):
             self.stop.set()
         return {"result": {}}
 
@@ -187,10 +190,17 @@ async def _stop_workers(stream: SimulatedStream, worker: SyntheticVisionWorker, 
         raise RuntimeError(detail)
 
 
-async def run_demo(*, include_images: bool = False) -> list[str]:
+async def run_demo(*, include_images: bool = False, events: bool = False) -> list[str]:
     """Run in a dedicated process; environment and bridge globals are temporarily replaced."""
     if type(include_images) is not bool:
         raise ValueError("invalid_image_option")
+    if type(events) is not bool:
+        raise ValueError("invalid_event_option")
+    # Fictional telemetry, independent of the map converter's unknown heading and motion.
+    route = ((225, 0, "moving"), (275, 0, "moving"), (275, 10, "moving"),
+             (275, 15, "moving"), (275, 15, "stopped")) if events else (
+             (225, None, "unknown"), (275, None, "unknown"), (325, None, "unknown"))
+    expected_events = frozenset({2, 4, 5} if events else {2, 3})
     with _DemoTemporaryDirectory(prefix="room-context-full-simulator-") as directory:
         root = Path(directory)
         store = StateStore(root / "state.sqlite3")
@@ -206,21 +216,27 @@ async def run_demo(*, include_images: bool = False) -> list[str]:
         late = LateSyntheticDescriptions(store, "synthetic-recipient", lookup=lookup_description)
         stop, position_index = asyncio.Event(), 0
         refresh_lock, refresh_stopping = threading.Lock(), threading.Event()
-        rpc = _FakeRecipient(stop, store, stream, include_images=include_images)
+        rpc = _FakeRecipient(stop, store, stream, include_images=include_images, expected_events=expected_events)
 
         def refresh() -> str:
             nonlocal position_index
             with refresh_lock:
                 if refresh_stopping.is_set():
                     return '{"available":false}'
-                index = min(position_index, 2)
+                index = min(position_index, len(route) - 1)
                 position_index += 1
                 received = datetime(2000, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=index)
-                raw = _map_at((225, 275, 325)[index])
+                x_cm, degrees, motion = route[index]
+                raw = _map_at(x_cm)
                 obs = parse_valetudo_map_partial(raw, received)
                 reading = {"map": _map_layers(raw, obs), "observation": {**asdict(obs),
                            "received_at": received.isoformat(), "measured_at": None}}
-                store.record(valetudo_room_state(reading), queue_synthetic_camera=True, simulated_phone=True)
+                state = valetudo_room_state(reading)
+                if degrees is not None:
+                    pose = replace(state.pose, source="synthetic", heading_rad=math.radians(degrees),
+                                   motion_state=motion)
+                    state = replace(state, pose=pose)
+                store.record(state, queue_synthetic_camera=True, simulated_phone=True)
 
                 def retain(event_id, frame_id, original, content_type, preview, _captured_at):
                     stream.retain_generated_frame(original, preview, frame_id=frame_id, original_mime=content_type)
@@ -286,9 +302,10 @@ async def run_demo(*, include_images: bool = False) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--images", action="store_true", help="send synthetic previews to the in-process fake recipient")
+    parser.add_argument("--events", action="store_true", help="simulate position, turn and stop captures")
     args = parser.parse_args()
     print("OFFLINE SIMULATION: fictional map and images; fake model and fake recipient; no phone or chat.")
-    for number, message in enumerate(asyncio.run(run_demo(include_images=args.images)), 1):
+    for number, message in enumerate(asyncio.run(run_demo(include_images=args.images, events=args.events)), 1):
         print(f"\n--- Synthetic message {number} ---")
         print(message)
 

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Self
 
 from .home_assistant import MAX_IMAGE_BYTES, validate_still_image
 from .simulated_stream import SimulatedFrame, _ANY_DESCRIPTION, validate_description
@@ -69,8 +69,11 @@ class ArchivedFrame:
         return self.original_png if self.original_mime == "image/png" else self.original_jpeg
 
 
-class SyntheticFrameArchive:
-    """Use a dedicated database only; source labels are not provenance proof."""
+class _FrameArchive:
+    """Shared storage mechanics for separately identified frame archives."""
+
+    _application_id: int
+    _source: str
 
     def __init__(self, path: str | Path):
         self.path = Path(path).resolve()
@@ -85,7 +88,7 @@ class SyntheticFrameArchive:
             _validate_limit(config[0])
 
     @classmethod
-    def create(cls, path: str | Path, *, frame_limit: int) -> SyntheticFrameArchive:
+    def create(cls, path: str | Path, *, frame_limit: int) -> Self:
         """Create only a new file in an existing, caller-owned directory."""
         _validate_limit(frame_limit)
         target = Path(path).absolute()
@@ -95,7 +98,7 @@ class SyntheticFrameArchive:
         db = sqlite3.connect(target)
         try:
             db.execute("BEGIN IMMEDIATE")
-            db.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
+            db.execute(f"PRAGMA application_id = {cls._application_id}")
             db.execute(f"PRAGMA user_version = {_VERSION}")
             db.execute("CREATE TABLE settings (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), frame_limit INTEGER NOT NULL)")
             db.execute("CREATE TABLE frames (sequence INTEGER PRIMARY KEY AUTOINCREMENT, frame_id TEXT NOT NULL UNIQUE, "
@@ -113,7 +116,7 @@ class SyntheticFrameArchive:
     def _connection(self, *, read_only: bool = False) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self._uri + ("?mode=ro" if read_only else "?mode=rw"), uri=True, timeout=5)
         try:
-            if (db.execute("PRAGMA application_id").fetchone()[0] != _APPLICATION_ID
+            if (db.execute("PRAGMA application_id").fetchone()[0] != self._application_id
                     or db.execute("PRAGMA user_version").fetchone()[0] != _VERSION):
                 raise ValueError("invalid_synthetic_archive")
             if not read_only:
@@ -195,7 +198,7 @@ class SyntheticFrameArchive:
                 raise ValueError("invalid_synthetic_archive")
             if description is not None:
                 validate_description(description)
-        return [{"frame_id": frame_id, "received_at": received_at, "source": "synthetic_generated",
+        return [{"frame_id": frame_id, "received_at": received_at, "source": self._source,
                  "capture_time": None, "position": None, "description": description, "original_mime": original_mime}
                 for frame_id, received_at, description, original_mime, _signature in rows]
 
@@ -277,3 +280,10 @@ class SyntheticFrameArchive:
 
     def latest(self) -> ArchivedFrame | None:
         return self._read(None)
+
+
+class SyntheticFrameArchive(_FrameArchive):
+    """Use a dedicated database only; source labels are not provenance proof."""
+
+    _application_id = _APPLICATION_ID
+    _source = "synthetic_generated"

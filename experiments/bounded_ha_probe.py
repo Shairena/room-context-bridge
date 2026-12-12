@@ -62,7 +62,7 @@ async def isolated(port, mode, timeout, output_limit=MAX_OUTPUT):
     env["PYTHONPATH"] = str(ROOT)
     worker = (Path(__file__).resolve(), "--overflow-worker") if mode == "overflow" else (
         ROOT / "experiments" / "isolated_ha_probe.py", "--worker")
-    command = [sys.executable, "-B", str(ROOT / "tests" / "owned_cli_job.py"), "--forward-stdin",
+    command = [sys.executable, "-B", str(ROOT / "experiments" / "owned_cli_job.py"), "--forward-stdin",
                sys.executable, "-B", str(worker[0]), worker[1]]
     started = time.monotonic()
     process = await asyncio.create_subprocess_exec(*command, cwd=ROOT, env=env, stdin=asyncio.subprocess.PIPE,

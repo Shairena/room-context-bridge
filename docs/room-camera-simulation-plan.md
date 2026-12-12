@@ -84,16 +84,12 @@ States: pending, in progress, completed, negative result, blocked.
    synthetic fixtures, including lost detail and resource usage. Contours can
    be an auxiliary signal, not a substitute for image understanding. Full
    resolution and cropped retrieval remain explicit options.
-4. **pending** — Phone integration design. The phone transport choice remains
-   open. No real device is accessed during simulation.
-   Assess a permission-based Android
-   camera source for the intended Redmi 9, with explicit start/stop, privacy,
+4. **in progress** — Evaluate video-frame sampling in simulation. No real
+   device is accessed during simulation. Assess a permission-based Android
+   camera source with explicit start/stop, privacy,
    local transport, and version-specific background restrictions. Device model,
    installed Android version, permissions, and live compatibility remain unverified.
-5. **in progress** — Automatic delivery to a selected chat. Owner: Luna; active
-   goal: simulator-backed room/camera context; worktree:
-   `C:/Users/lalel/.codex/worktrees/camera-context-events/room-context-bridge`.
-   The current hook emits
+5. **pending** — Automatic delivery to a selected chat. The current hook emits
    context only on a later hook event and does not start a turn. Design an
    explicit opt-in destination and validate automatic map, movement and frame
    delivery first against a synthetic recipient, including stop and failure
@@ -103,6 +99,29 @@ States: pending, in progress, completed, negative result, blocked.
    coordinated installation, and MIT publication of the reviewed snapshot.
 
 ## Current
+
+The offline simulator's optional `--events` route uses fictional reports for
+movement, a turn in place and an immediate stop. It does not infer a stop
+from a command. Test results below refer to historical snapshots; the former
+test suite is not included in the current source tree.
+
+An experimental loopback viewer can sample a configured VDO.Ninja iframe and,
+only when explicitly given a video archive, retain the received PNG or JPEG
+and a separate preview. The MCP video document opens an existing archive only
+with an explicit source opt-in; image references and room state have separate
+opt-ins. Viewer and MCP processes must be configured for the same archive.
+The source claim, physical capture time and position remain unverified; the
+local session is not an authentication boundary against same-host processes.
+Physical devices and real camera data were not used.
+
+Independent synthetic review passed 30 archive/viewer checks at `2bb2271`
+and 31 document/resource checks at `91e82c9`. The latter found an in-flight
+policy-change race; child `eb01211` added final checks and its new targeted
+test passed independently. Changes after the final check, ABA changes, and
+previously delivered or cached data are not revoked. These checks do not prove
+real stream compatibility, MCP stdio behavior or actual chat delivery. A
+browser probe passed internal synthetic assertions but its sanitized receipt
+omitted a required field, so strict browser acceptance remains incomplete.
 
 Synthetic event candidate `0a941875` passed 122/122 independent targeted tests:
 position changes, an adjustable 15-degree turn threshold and an immediate
@@ -634,7 +653,7 @@ Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
   [CameraX `ImageCapture`](https://developer.android.com/media/camera/camerax/take-photo)
   can request a still and return it to memory or a file. These APIs alone do not
   specify a remote phone-to-PC command, authenticated pairing, original-frame
-  transport or Redmi 9 behavior. CameraX's experimental
+  transport or device-specific behavior. CameraX's experimental
   [zero-shutter-lag mode](https://developer.android.com/media/camera/camerax/take-photo/zsl)
   may select a buffered frame closest to the request time; request time alone
   therefore does not prove a new exposure after the request. Sources accessed
@@ -645,7 +664,7 @@ Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
   output depends on device capability: see the
   [CameraX format API](https://developer.android.com/reference/androidx/camera/core/ImageCapture)
   and [release notes](https://developer.android.com/jetpack/androidx/releases/camera)
-  (accessed 2026-12-10). No Redmi 9 capability or actual capture was checked.
+  (accessed 2026-12-10). No hardware capability or actual capture was checked.
 - A browser camera flow requires a secure context and user permission according
   to [MDN `getUserMedia`](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia);
   a plain HTTP page served from a different LAN IP is not equivalent to
@@ -722,10 +741,10 @@ Installed `15bef63` and public `8cd86b6f` share tree `aabda76`.
   visible, subject to documented exceptions. See
   https://developer.android.com/develop/background-work/services/fgs/service-types#camera
   and https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
-  (accessed 2026-12-05). This does not establish behavior on this Redmi 9.
-- A [regional Redmi 9 specification](https://www.mi.com/es/redmi-9/specs/)
-  lists a 13-megapixel main camera (accessed 2026-12-05). This does not identify
-  the user's exact device or capture mode. A native frame may exceed the current
+  (accessed 2026-12-05). This does not establish behavior on a specific device.
+- As a sizing example, a [regional Redmi 9 specification](https://www.mi.com/es/redmi-9/specs/)
+  lists a 13-megapixel main camera (accessed 2026-12-05). This is not a
+  supported-device claim. A native frame may exceed the current
   phone-image input limits; a future adapter needs to request a suitable capture
   size or revisit those limits before real-device use.
 - [CameraX resolution selection](https://developer.android.com/reference/kotlin/androidx/camera/view/CameraController)

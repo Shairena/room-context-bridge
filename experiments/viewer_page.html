@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Room Context</title>
+  <link rel="stylesheet" href="/viewer_page.css">
+  <script type="module" src="/viewer_page.mjs"></script>
+</head>
+<body>
+  <header><strong>Room Context</strong><span>Эксперимент · VDO.Ninja: внешнее соединение</span></header>
+  <main>
+    <form id="viewer-form">
+      <label for="view-link">Ссылка для просмотра</label>
+      <div class="controls">
+        <input id="view-link" type="password" autocomplete="off" required placeholder="https://vdo.ninja/?view=...">
+        <button id="connect" type="submit">Подключить</button>
+        <button id="disconnect" type="button" disabled>Отключить</button>
+      </div>
+    </form>
+    <p id="status" role="status">Не подключено</p>
+    <div class="capture-controls"><button id="capture" type="button" disabled>Получить кадр</button></div>
+    <iframe id="viewer" title="Видеопоток" sandbox="allow-scripts allow-same-origin" allow="autoplay" referrerpolicy="no-referrer"></iframe>
+    <img id="preview" alt="Полученный кадр" hidden>
+  </main>
+</body>
+</html>

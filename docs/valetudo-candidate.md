@@ -126,9 +126,7 @@ unknown fields.
 
 ## Synthetic Research Fixture
 
-`tests/fixtures/valetudo_synthetic_map_v2.json` is hand-authored from the pinned
-source above. All coordinates, labels, and its nonce are invented; it is not a
-capture from a home or robot. It contains one three-pixel segment and a robot
-point at the middle pixel's coordinate, with north-facing angle zero. It has
-no measurement timestamp. The accompanying fixture test checks internal
-arithmetic only; it is not an upstream conformance or adapter test.
+The former research fixture was hand-authored from the pinned source above.
+It used one invented three-pixel segment and a robot point at the middle
+pixel, with north-facing angle zero and no measurement timestamp. It checked
+internal arithmetic only, not upstream conformance or hardware compatibility.

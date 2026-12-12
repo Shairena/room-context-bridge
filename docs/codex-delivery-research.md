@@ -88,7 +88,7 @@ transport, or phone camera has been implemented or verified by this research.
 
 ## Isolated Smoke
 
-The opt-in `tests/test_codex_app_server_smoke.py` was run locally on
+The former opt-in app-server smoke check was run locally on
 2026-12-05 against the Desktop executable reporting `0.174.0-alpha.17`.
 It created a temporary Codex home and an ephemeral synthetic thread, then sent
 the synthetic map and a position update with its prepared JPEG through the

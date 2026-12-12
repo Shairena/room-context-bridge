@@ -1,0 +1,17 @@
+:root { color-scheme: light; font-family: system-ui, sans-serif; color: #202725; background: #f5f6f5; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { display: flex; justify-content: space-between; gap: 16px; padding: 16px 24px; background: #fff; border-bottom: 1px solid #d5dad6; }
+header span, #status { font-size: 13px; color: #52605a; }
+main { max-width: 1000px; margin: auto; padding: 24px; }
+label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; }
+input { flex: 1 1 300px; min-width: 0; padding: 10px 12px; border: 1px solid #b5c2bb; border-radius: 4px; font: inherit; }
+button { padding: 10px 14px; border: 1px solid #245e50; border-radius: 4px; background: #245e50; color: #fff; font: inherit; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+#disconnect { background: #fff; color: #245e50; }
+iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #202725; }
+.capture-controls { margin-bottom: 16px; }
+#preview { display: block; max-width: 100%; height: auto; margin-top: 16px; }
+#preview[hidden] { display: none; }
+@media (max-width: 520px) { header { flex-direction: column; gap: 4px; } main { padding: 16px; } }

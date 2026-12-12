@@ -51,6 +51,26 @@ temporary resource links are not printed. Periodic descriptions refer to a
 separate frame and are not claimed to describe those movement images. Hashes
 are used only to check generated fixtures, not to anonymize photos.
 
+For a separate offline route, run
+`python -m room_context_bridge.full_simulator --events --images` in the
+activated environment. Look for three `[SYNTHETIC_CAMERA]` entries:
+`reasons=position`, `reasons=turn` and `reasons=stop`. After a move, the
+fictional heading changes by 10 degrees, then by another 5 at the same
+position. Only reaching 15 triggers the turn frame. The first explicit
+moving-to-stopped report triggers one more frame with no added delay.
+The heading and motion reports are fixtures, not readings from the map.
+The periodic frame is separate. Omit `--images` for text-only delivery.
+
+The optional video experiments require the WebSocket dependency from
+`python -m pip install -e ".[codex-attach]"`. From the source checkout,
+`python -m experiments.stream_local_model_demo --run` uses one
+generated frame and a fake text recipient. It requires a trusted local server
+already serving `qwen3.5:2b` on `127.0.0.1:11434`. It can send one JPEG preview
+to that server and print its untrusted description. It does not install a model
+or verify server identity. Run it in its own process. This demo does not open
+a VDO.Ninja link. Connecting the experimental browser viewer to VDO.Ninja can
+involve external signaling or relays; do not use private camera data.
+
 The older persistent route below is a different simulator and **does** write
 to the bridge's ordinary local database. Use it only with a separate data
 directory when real observations must be preserved.
@@ -560,6 +580,56 @@ guarantee. The archive is not encrypted, and a synthetic source label is not
 authentication; it must not be used for real photographs without a separate
 privacy, permissions and transport review.
 
+`VideoFrameArchive` is an experimental, separately identified SQLite archive
+for caller-supplied video-frame bytes. The viewer and MCP can use it only when
+explicitly configured; it is not connected to a physical camera. A local caller
+must create it at a new, dedicated path in a trusted directory. It accepts
+PNG/JPEG, keeps the exact received encoding and a separately prepared JPEG
+preview, and currently uses
+the same configurable 1-to-16 frame limit as the synthetic archive. That
+limit is a working bound, not a device capability. Eviction makes the old ID
+unavailable and deletes its stored description; it cannot retract a reference
+or image already delivered elsewhere. Descriptions may be added later against
+an expected frame snapshot.
+
+Its source label is a caller claim, not authentication. `received_at` is the
+local wall-clock time at entry to `add_received`, not proof of camera exposure;
+physical capture time and position remain unknown. A PNG sampled from a video
+stream is not necessarily an original full-resolution sensor photograph.
+The archive is not encrypted, trusted-path and local-access controls remain the
+operator's responsibility, and SQLite deletion is not guaranteed physical
+erasure. Do not use this experiment for real camera data before a separate
+privacy, permissions and transport review.
+
+For synthetic integration work only, an explicit `VideoFrameArchive` can be
+passed to the experimental `ViewerPage(archive=...)`; its default remains no
+archive and the command-line page does not enable storage. An accepted frame is
+archived before its preview response; the page distinguishes saved from
+unsaved previews. A disconnect or failure during that
+operation can leave a stored frame even if the caller did not receive a
+successful response; inspect the archive rather than blindly retrying. The
+viewer HTTP path does not expose original-image resources or bind events.
+The local session checks protect against ordinary cross-origin browser calls,
+not against another process on the same host spoofing headers and obtaining a
+session. Do not connect real camera data to this experimental page.
+
+An MCP process can explicitly open an existing video archive at startup using
+`--video-archive PATH` with `ROOM_CONTEXT_VIDEO_SOURCE=enabled`. It never
+creates the archive, starts a camera or enables the viewer. The operator must
+choose a trusted path that is not concurrently replaced. The viewer and MCP
+process must be separately configured to use the same archive. The separate
+`room-context://video/document` resource lists current IDs and untrusted
+descriptions; room state is excluded unless
+`ROOM_CONTEXT_VIDEO_DOCUMENT_STATE=enabled`. PNG/JPEG originals and JPEG
+preview references appear only when `ROOM_CONTEXT_VIDEO_IMAGES=enabled`,
+which defaults off. Actual reads check the source and image switches again;
+an evicted frame is unavailable rather than replaced by another frame. State,
+catalog and subsequent image reads are separate and may change between calls.
+Already delivered or cached images and references cannot be retracted. The MCP
+SDK can log resource URIs for failed reads, so treat logs as potentially
+sensitive metadata. These switches and source labels do not authenticate the
+camera, protect against all local processes, or prove physical capture time.
+
 The optional `on_phone_image` callback on the synthetic worker can hand the
 prepared JPEG to an in-process consumer. Handoff failures are returned with
 event IDs; a successful callback does not prove a model received the image.
@@ -725,7 +795,7 @@ and position metadata to a remote model provider; whether it does so and whether
 the model sees image content depend on the configured client. The text hook does
 not automatically attach this image.
 
-This mode never accesses a phone camera. A real Redmi 9 adapter, permissions,
+This mode never accesses a phone camera. A real Android adapter, permissions,
 transport, live timing and capture on a physical device remain future work.
 
 `room_context_bridge.phone_image.prepare_phone_image` prepares explicitly
@@ -765,9 +835,6 @@ The demo creates a temporary database and removes it when finished; all frames
 are generated images. It reports the synthetic contexts, not actual delivery to
 a model or chat.
 
-For development, `node --test tests/test_miio_client.cjs tests/test_miio_simulator.cjs`
-uses a synthetic loopback miIO device. The simulator uses the same miIO packet
-library as the client, so it is not an independent hardware compatibility test.
 The project is MIT-licensed; installed npm dependencies carry their own licenses.
 The lockfile overrides miIO's unused CLI `yargs` dependency to a newer version;
 this project uses the library API, not its CLI. The Xiaomi reader uses miIO
