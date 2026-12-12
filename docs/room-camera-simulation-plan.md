@@ -80,25 +80,32 @@ States: pending, in progress, completed, negative result, blocked.
    tests; final `08dc124` passed 62/62 independent targeted tests, including
    synthetic HA/MCP/store/hook and a separate output-budget probe. These do not
    prove live delivery, physical alignment, or real phone-camera operation.
-3. **pending** — Evaluate resized photos and local text descriptions against
-   synthetic fixtures, including lost detail and resource usage. Contours can
-   be an auxiliary signal, not a substitute for image understanding. Full
-   resolution and cropped retrieval remain explicit options.
-4. **in progress** — Evaluate video-frame sampling in simulation. No real
-   device is accessed during simulation. Assess a permission-based Android
-   camera source with explicit start/stop, privacy,
-   local transport, and version-specific background restrictions. Device model,
-   installed Android version, permissions, and live compatibility remain unverified.
-5. **pending** — Automatic delivery to a selected chat. The current hook emits
-   context only on a later hook event and does not start a turn. Design an
-   explicit opt-in destination and validate automatic map, movement and frame
-   delivery first against a synthetic recipient, including stop and failure
-   behavior. Do not equate hook output with actual delivery, and do not enable
-   delivery to a real chat, device or user database during simulation.
-6. **pending** — Independent final acceptance, user-facing documentation,
-   coordinated installation, and MIT publication of the reviewed snapshot.
+3. **completed** — Synthetic preview and caption evaluation. See
+   [the comparison](camera-representation-evaluation.md): 256/512/1024 px
+   gave 84/228/804 total prompt tokens on one chart. All outputs were cut
+   short. No accuracy or optimal resolution claim follows.
+4. **completed** — Simulator frame exchange, retention and Android transport
+   research. The synthetic viewer exchange at `505ffb5` matched both event
+   previews. Physical hardware, live VDO.Ninja and strict browser acceptance
+   remain unverified. A received stream frame is not a sensor original.
+5. **completed** — Automatic delivery to an explicitly selected simulated
+   recipient. See [delivery limits](codex-delivery-research.md). Periodic
+   descriptions, shutdown and failure handling were checked separately
+   at `953787a` and `adfe801`. No live chat or device is enabled.
+6. **completed** — Simulator acceptance on installed `7f0454b`. MIT snapshot
+   `d57731c` has the same program, launcher, README and license.
 
 ## Current
+
+On 2026-12-12 an independent run of
+`python -B -m room_context_bridge.full_simulator --events --images` exited 0.
+The map and timed x update (2.25 to 2.75 m) reached the fake recipient.
+Events 2 (position), 4 (15-degree turn) and 5 (reported stop) matched three
+JPEG previews and their fixture descriptions. No frame fired at 10 degrees.
+Heading remained unknown. The periodic record was separate. No image bytes
+were printed. This verifies event binding, not semantic interpretation.
+The separate local vision demonstration used a generated image, not a
+physical camera. Live delivery and hardware use require separate approval.
 
 The offline simulator's optional `--events` route uses fictional reports for
 movement, a turn in place and an immediate stop. It does not infer a stop
