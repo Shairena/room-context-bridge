@@ -107,8 +107,9 @@ def _rotation_sample(state: RoomState, simulated_phone: bool) -> tuple[str | Non
     heading = state.pose.heading_rad
     if heading is None and state.pose.source_angle_deg is not None:
         # A fixed zero offset and a reversed sign both cancel in an absolute turn.
-        key.append("source_angle")
-        heading = math.radians(math.remainder(state.pose.source_angle_deg, 360))
+        # Tag the unit in the key: older source_angle rows contain radians.
+        key.append("source_degrees")
+        heading = state.pose.source_angle_deg
     return json.dumps(key, separators=(",", ":")), heading
 
 
@@ -148,6 +149,7 @@ def parse_camera_turn_degrees(value: str) -> float:
 
 
 def _set_camera_rotation_reference(connection: sqlite3.Connection, key: str, heading: float) -> None:
+    # Keep the legacy SQLite column; only a matching source_degrees key uses degrees.
     connection.execute("INSERT INTO synthetic_camera_rotation_reference(singleton, frame_key, heading_rad) VALUES(1, ?, ?) "
                        "ON CONFLICT(singleton) DO UPDATE SET frame_key=excluded.frame_key, heading_rad=excluded.heading_rad",
                        (key, heading))
@@ -255,9 +257,14 @@ class StateStore:
                 reference = connection.execute("SELECT frame_key, heading_rad FROM synthetic_camera_rotation_reference WHERE singleton=1").fetchone()
                 comparable = (previous is not None and reference is not None
                               and reference["frame_key"] == reference_key and heading is not None)
-                turn = (comparable and abs(math.remainder(math.remainder(heading, math.tau)
-                                                          - math.remainder(reference["heading_rad"], math.tau), math.tau))
-                        >= math.radians(camera_turn_degrees))
+                turn = False
+                if comparable:
+                    baseline = reference["heading_rad"]
+                    if state.pose.heading_rad is None:
+                        turn = abs(math.remainder(heading - baseline, 360)) >= camera_turn_degrees
+                    else:
+                        delta = math.remainder(heading, math.tau) - math.remainder(baseline, math.tau)
+                        turn = abs(math.remainder(delta, math.tau)) >= math.radians(camera_turn_degrees)
                 position = (previous is not None and
                             (previous.pose.x_m, previous.pose.y_m) != (state.pose.x_m, state.pose.y_m))
                 previous_key = _frame_key(previous) if previous is not None else None

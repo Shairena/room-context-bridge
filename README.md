@@ -300,7 +300,17 @@ HA values outside -360 to 360 are ignored. A shortest circular difference
 does not identify turn direction, absolute camera heading or a full rotation
 between samples. The raw `source_angle_deg` becomes part of state and history,
 so even smaller changes can produce state updates without an image.
+Source differences are compared in degrees. Upgrading from a build that
+stored source angles in radians starts a new baseline on the next reading.
 Neither integration supplies a verified moving/stopped signal here.
+
+The [Home Assistant vacuum activity](https://contributors.home-assistant.io/core/entities/vacuum/)
+and [Valetudo status](https://github.com/Hypfer/Valetudo/blob/master/backend/lib/entities/state/attributes/StatusStateAttribute.js)
+describe operating modes, not a measured zero wheel speed. The bridge reads
+the HA map camera, not a separate vacuum entity. The examined
+[Xiaomi map extractor](https://github.com/PiotrMachowski/Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor/blob/master/custom_components/xiaomi_cloud_map_extractor/camera.py)
+provides a position but no verified motion transition in its map attributes
+(sources reviewed 2026-12-12). A pause or stop command does not trigger a frame.
 
 The first observation establishes a baseline. A stop fires once on a reported
 `moving` to `stopped` transition, with no intentional delay; repeated `stopped`
