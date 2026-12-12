@@ -256,7 +256,7 @@ def image_bytes_to_grid(image_bytes: bytes, calibration: MapCalibration, palette
 
 
 def home_assistant_room_state(reading: dict, image_bytes: bytes,
-                              settings: ImageGridSettings, *, source: str) -> RoomState:
+                              settings: ImageGridSettings, *, source: str, use_source_angle: bool = False) -> RoomState:
     position = reading.get("position")
     if position is None:
         raise VacuumSourceError("home_assistant_position_unavailable")
@@ -271,7 +271,10 @@ def home_assistant_room_state(reading: dict, image_bytes: bytes,
         observed_at = datetime.fromisoformat(reading["received_at"])
         matrix_id = sha256(json.dumps(settings.pose_to_m, separators=(",", ":")).encode("ascii")).hexdigest()
         room_map = RoomMap("home-assistant-grid", source, (), (), grid, "unknown", "separate_unknown", matrix_id)
-        pose = Pose(mapped_x, mapped_y, None, "unknown", source, observed_at, "received")
+        angle = position.get("a") if use_source_angle else None
+        if angle is not None and not -360 <= angle <= 360:
+            angle = None
+        pose = Pose(mapped_x, mapped_y, None, "unknown", source, observed_at, "received", source_angle_deg=angle)
         return RoomState(room_map, pose, None)
     except PaletteError:
         raise VacuumSourceError("home_assistant_palette_work_limit") from None

@@ -58,7 +58,8 @@ activated environment. Look for three `[SYNTHETIC_CAMERA]` entries:
 fictional heading changes by 10 degrees, then by another 5 at the same
 position. Only reaching 15 triggers the turn frame. The first explicit
 moving-to-stopped report triggers one more frame with no added delay.
-The heading and motion reports are fixtures, not readings from the map.
+The map parser reads fictional robot angles. Motion reports are supplied
+separately. Absolute camera heading remains unknown.
 The periodic frame is separate. Omit `--images` for text-only delivery.
 
 The optional video experiments require the WebSocket dependency from
@@ -286,9 +287,20 @@ from `moving` to `stopped`. The turn threshold is a working value: set
 request with known heading, even if that request later fails. Unknown heading,
 lost position, a changed coordinate frame, or recording a state with the camera
 queue disabled resets the reference. Heading change is only a proxy for camera turn if the
-phone is rigidly mounted; it is not a measured physical camera angle. Existing
-Valetudo and Home Assistant converters currently report heading and motion state
-as unknown, so they cannot trigger these two conditions by themselves.
+phone is rigidly mounted; it is not a measured physical camera angle.
+
+With the synthetic camera queue enabled, optionally set
+`ROOM_CONTEXT_TURN_ANGLE=valetudo_degrees` for Valetudo's robot angle, or
+`ROOM_CONTEXT_TURN_ANGLE=ha_degrees` **only** after verifying that the chosen
+Home Assistant integration reports `vacuum_position.a` in degrees with a
+stable reference. Leave it unset otherwise. A mismatched setting rejects
+refresh before fetching a map. This uses the existing map/state read, not
+an additional request or a robot command. Missing angles reset the reference;
+HA values outside -360 to 360 are ignored. A shortest circular difference
+does not identify turn direction, absolute camera heading or a full rotation
+between samples. The raw `source_angle_deg` becomes part of state and history,
+so even smaller changes can produce state updates without an image.
+Neither integration supplies a verified moving/stopped signal here.
 
 The first observation establishes a baseline. A stop fires once on a reported
 `moving` to `stopped` transition, with no intentional delay; repeated `stopped`

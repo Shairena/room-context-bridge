@@ -8,7 +8,6 @@ import base64
 import functools
 import hashlib
 import json
-import math
 import os
 import threading
 from dataclasses import asdict, replace
@@ -228,13 +227,14 @@ async def run_demo(*, include_images: bool = False, events: bool = False) -> lis
                 received = datetime(2000, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=index)
                 x_cm, degrees, motion = route[index]
                 raw = _map_at(x_cm)
+                if degrees is not None:
+                    raw["entities"][0]["metaData"]["angle"] = degrees
                 obs = parse_valetudo_map_partial(raw, received)
                 reading = {"map": _map_layers(raw, obs), "observation": {**asdict(obs),
                            "received_at": received.isoformat(), "measured_at": None}}
-                state = valetudo_room_state(reading)
+                state = valetudo_room_state(reading, use_source_angle=events)
                 if degrees is not None:
-                    pose = replace(state.pose, source="synthetic", heading_rad=math.radians(degrees),
-                                   motion_state=motion)
+                    pose = replace(state.pose, source="synthetic", motion_state=motion)
                     state = replace(state, pose=pose)
                 store.record(state, queue_synthetic_camera=True, simulated_phone=True)
 

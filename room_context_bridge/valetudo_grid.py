@@ -14,7 +14,7 @@ MAX_VISITS = 200_000
 _SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
-def valetudo_room_state(reading: dict, *, source: str = "valetudo") -> RoomState:
+def valetudo_room_state(reading: dict, *, source: str = "valetudo", use_source_angle: bool = False) -> RoomState:
     """Use received time, not an invented measurement time or heading."""
     try:
         data = reading["map"]
@@ -116,7 +116,8 @@ def valetudo_room_state(reading: dict, *, source: str = "valetudo") -> RoomState
         nodes = tuple(RoomNode(f"segment-{i + 1}", segments[key]) for i, key in enumerate(keys))
         map_value = RoomMap("valetudo-grid", source, nodes, (), layout, "unknown")
         position = Pose(pose["x_cm"] / 100, (height_cm - pose["y_cm"]) / 100,
-                        None, "unknown", source, datetime.fromisoformat(obs["received_at"]), "received")
+                        None, "unknown", source, datetime.fromisoformat(obs["received_at"]), "received",
+                        source_angle_deg=pose.get("angle_deg") if use_source_angle else None)
         return RoomState(map_value, position, None)
     except VacuumSourceError:
         raise

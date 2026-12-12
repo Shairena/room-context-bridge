@@ -99,6 +99,19 @@ def _frame_key(state: RoomState) -> tuple | None:
             len(layout.rows), len(layout.rows[0]), layout.y_boundary, layout.outer_boundary)
 
 
+def _rotation_sample(state: RoomState, simulated_phone: bool) -> tuple[str | None, float | None]:
+    frame = _frame_key(state)
+    if frame is None or state.pose.quality == "lost":
+        return None, None
+    key = [frame, simulated_phone]
+    heading = state.pose.heading_rad
+    if heading is None and state.pose.source_angle_deg is not None:
+        # A fixed zero offset and a reversed sign both cancel in an absolute turn.
+        key.append("source_angle")
+        heading = math.radians(math.remainder(state.pose.source_angle_deg, 360))
+    return json.dumps(key, separators=(",", ":")), heading
+
+
 def _frame_relation(trigger: RoomState, current: RoomState | None) -> str:
     previous_key = _frame_key(trigger)
     current_key = _frame_key(current) if current is not None else None
@@ -217,12 +230,10 @@ class StateStore:
                     raise StaleObservationError("observation timestamp is older than the current state")
                 if current["fingerprint"] == fingerprint:
                     if queue_synthetic_camera:
-                        frame_key = _frame_key(state)
-                        heading = state.pose.heading_rad if state.pose.quality != "lost" and frame_key is not None else None
+                        key, heading = _rotation_sample(state, simulated_phone)
                         if heading is None:
                             connection.execute("DELETE FROM synthetic_camera_rotation_reference")
                         else:
-                            key = json.dumps([frame_key, simulated_phone], separators=(",", ":"))
                             reference = connection.execute("SELECT frame_key FROM synthetic_camera_rotation_reference WHERE singleton=1").fetchone()
                             if reference is None or reference["frame_key"] != key:
                                 _set_camera_rotation_reference(connection, key, heading)
@@ -240,8 +251,7 @@ class StateStore:
             )
             if queue_synthetic_camera:
                 frame_key = _frame_key(state)
-                reference_key = json.dumps([frame_key, simulated_phone], separators=(",", ":")) if frame_key is not None else None
-                heading = state.pose.heading_rad if state.pose.quality != "lost" and reference_key is not None else None
+                reference_key, heading = _rotation_sample(state, simulated_phone)
                 reference = connection.execute("SELECT frame_key, heading_rad FROM synthetic_camera_rotation_reference WHERE singleton=1").fetchone()
                 comparable = (previous is not None and reference is not None
                               and reference["frame_key"] == reference_key and heading is not None)

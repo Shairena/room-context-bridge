@@ -10,6 +10,12 @@ from .storage import parse_camera_turn_degrees
 from .vacuum_sources import VacuumSourceError, _valetudo_url, valid_device_id
 
 
+def valid_turn_angle_source(source: str | None, setting: str) -> bool:
+    return setting == "" or (source, setting) in {
+        ("valetudo", "valetudo_degrees"), ("home_assistant", "ha_degrees")
+    }
+
+
 def preflight_source_configuration(env: Mapping[str, str]) -> str | None:
     source = env.get("ROOM_CONTEXT_VACUUM_SOURCE", "")
     if source not in ("valetudo", "home_assistant"):
@@ -18,6 +24,8 @@ def preflight_source_configuration(env: Mapping[str, str]) -> str | None:
     if camera_source not in ("", "synthetic", "simulated_phone"):
         return "unsupported_camera_source"
     if camera_source:
+        if not valid_turn_angle_source(source, env.get("ROOM_CONTEXT_TURN_ANGLE", "")):
+            return "invalid_turn_angle_source"
         try:
             parse_camera_turn_degrees(env.get("ROOM_CONTEXT_SYNTHETIC_TURN_DEGREES", "15"))
         except ValueError:

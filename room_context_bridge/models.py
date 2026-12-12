@@ -152,12 +152,17 @@ class Pose:
     observed_at: datetime
     time_basis: str = "observed"
     motion_state: str = "unknown"
+    source_angle_deg: float | None = None
 
     def __post_init__(self) -> None:
         _finite(self.x_m, "x_m")
         _finite(self.y_m, "y_m")
         if self.heading_rad is not None:
             _finite(self.heading_rad, "heading_rad")
+        if self.source_angle_deg is not None:
+            _finite(self.source_angle_deg, "source_angle_deg")
+            if not -360 <= self.source_angle_deg <= 360:
+                raise ValueError("invalid source angle")
         if self.quality not in _QUALITY:
             raise ValueError("quality must be one of: ok, low, lost, unknown")
         if self.time_basis not in {"observed", "received"}:
@@ -222,6 +227,8 @@ class RoomState:
             value["pose"]["time_basis"] = self.pose.time_basis
         if self.pose.motion_state != "unknown":
             value["pose"]["motion_state"] = self.pose.motion_state
+        if self.pose.source_angle_deg is not None:
+            value["pose"]["source_angle_deg"] = self.pose.source_angle_deg
         return value
 
     @classmethod
@@ -250,6 +257,7 @@ class RoomState:
                 observed_at=datetime.fromisoformat(pose_data["observed_at"]),
                 time_basis=pose_data.get("time_basis", "observed"),
                 motion_state=pose_data.get("motion_state", "unknown"),
+                source_angle_deg=pose_data.get("source_angle_deg"),
             )
             return cls(room_map=room_map, pose=pose, node_id=value["node_id"])
         except (KeyError, TypeError) as exc:

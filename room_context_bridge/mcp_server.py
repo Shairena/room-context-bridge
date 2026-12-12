@@ -17,6 +17,7 @@ from pydantic import StrictFloat, StrictInt
 from .context import MAX_MAP_CONTEXT_BYTES, render_context
 from .home_assistant import read_home_assistant, read_home_assistant_image
 from .home_assistant_grid import CalibrationError, home_assistant_room_state, parse_settings
+from .source_config import valid_turn_angle_source
 from .storage import StaleObservationError, StateStore, default_database_path, parse_camera_turn_degrees
 from .simulated_stream import SimulatedFrame, SimulatedStream, synthetic_original_resource
 from .synthetic_vision_worker import SyntheticVisionWorker
@@ -804,6 +805,9 @@ def refresh_vacuum_state() -> str:
     if camera_source not in {"", "synthetic", "simulated_phone"}:
         return json.dumps({"available": False, "reason": "unsupported_camera_source"})
     turn_degrees = 15.0
+    angle_source = os.environ.get("ROOM_CONTEXT_TURN_ANGLE", "") if camera_source else ""
+    if not valid_turn_angle_source(source, angle_source):
+        return json.dumps({"available": False, "reason": "invalid_turn_angle_source"})
     if camera_source:
         try:
             turn_degrees = parse_camera_turn_degrees(os.environ.get("ROOM_CONTEXT_SYNTHETIC_TURN_DEGREES", "15"))
@@ -817,7 +821,7 @@ def refresh_vacuum_state() -> str:
     try:
         if source == "valetudo":
             reading = read_valetudo(os.environ.get("ROOM_CONTEXT_VALETUDO_URL", ""), include_map=True)
-            state = valetudo_room_state(reading, source="valetudo." + device_id)
+            state = valetudo_room_state(reading, source="valetudo." + device_id, use_source_angle=bool(angle_source))
         else:
             try:
                 settings = parse_settings(os.environ.get("ROOM_CONTEXT_HA_GRID_SETTINGS", ""))
@@ -830,7 +834,8 @@ def refresh_vacuum_state() -> str:
             if reading["position"] is None:
                 raise VacuumSourceError("home_assistant_position_unavailable")
             image, _ = read_home_assistant_image(url, entity, token)
-            state = home_assistant_room_state(reading, image, settings, source="home-assistant." + device_id)
+            state = home_assistant_room_state(reading, image, settings, source="home-assistant." + device_id,
+                                              use_source_angle=bool(angle_source))
         store = StateStore()
         changed = store.record(state, queue_synthetic_camera=bool(camera_source),
                                simulated_phone=(camera_source == "simulated_phone"),
