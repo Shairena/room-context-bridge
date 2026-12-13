@@ -21,3 +21,10 @@ p{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 24px}
 #compose{border-top:1px solid #d9e3df;padding-bottom:0}
 textarea{resize:none}
 #refresh,#send{font-size:22px;line-height:1}
+#modes{display:flex;background:white;border-bottom:1px solid #d9e3df}
+#modes button{flex:1;min-width:0;border:none;border-radius:0;border-bottom:3px solid transparent;font-size:14px}
+#modes button[aria-pressed=true]{color:#096856;border-color:currentColor}
+#mail{overflow:auto;flex:1;padding:0 16px}
+#mail p{margin:8px 0 14px;padding:10px 14px;border-radius:8px;max-width:92%;width:fit-content}
+#mail .agent{background:white;border:1px solid #d9e3df}
+#mail small{display:block;margin-top:4px;font-size:12px}

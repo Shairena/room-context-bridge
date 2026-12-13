@@ -9,9 +9,15 @@
 <button id="connect">Подключиться</button>
 </main>
 <main id="chat" hidden>
+<div id="modes" hidden>
+<button id="inbox" aria-pressed="true">Связь с агентом</button>
+<button id="history" aria-pressed="false">История Codex</button>
+</div>
 <nav><select id="threads" aria-label="Чат"></select><button id="refresh" aria-label="Обновить">↻</button></nav>
 <section id="feed"><button id="older" hidden>Ранее</button><div id="messages"></div></section>
+<section id="mail" hidden aria-live="polite"></section>
 <div id="compose" hidden><textarea rows="2" maxlength="6000" id="text" placeholder="Сообщение" aria-label="Сообщение"></textarea><button id="send" aria-label="Отправить">↑</button></div>
 </main>
 <footer role="status" id="status">Подключение…</footer>
+<button id="ack" hidden>Историю проверила, разблокировать</button>
 <script src="/chat.js"></script></html>

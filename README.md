@@ -332,7 +332,8 @@ From a Windows checkout with the desktop Codex executable on PATH and
 an editable install (`python -m pip install -e ".[mobile]"`), run
 `run-mobile.cmd`. Choose the PC's trusted private LAN IPv4, then up to ten
 existing local chats by list number or one by UUID. Enter defaults to read
-only. SEND also enables submitting requests. OK starts the HTTPS listener.
+only. Choose MCP for the separate agent inbox or SEND for direct Codex
+requests. OK starts the HTTPS listener.
 Do not expose it on public networks or forward a router port.
 
 Open the displayed address on your own phone on the same network. The
@@ -350,12 +351,38 @@ tool traces or all internal events. Use Android keyboard dictation for
 voice input; your keyboard provider determines where it is transcribed.
 The client does not collect audio or provide offline transcription.
 
-Write mode runs `codex exec --sandbox read-only resume <id> -` via stdin
-in the selected chat's working directory. This is a separate CLI process,
+### Agent inbox (MCP)
+
+Use the handheld phone, not necessarily the camera phone. In MCP mode the
+Codex tab is read-only. The other tab shows the last 50 local messages for
+the selected UUID, refreshed every 2.5 seconds while open. Pairing enables
+the selected channels for local agents; use one launcher at a time.
+Messages persist across launches in
+`%LOCALAPPDATA%/RoomContextBridge/phone-chat.sqlite3`, not in the Git tree.
+This is not encrypted storage. The UUID routes messages, not an access
+boundary between local agents running as the same Windows account.
+
+Reload the room_context MCP server after updating. With the selected UUID,
+use `wait_for_phone_message(chat_id, timeout_seconds=30)` for up to 45 seconds
+per call, or `read_phone_messages(chat_id)` to check the queue. Both fetch
+up to five incoming texts and mark them received by the tool, not understood
+or answered. Use `after_id` for recovery. Reply with
+`send_phone_message(chat_id, text, message_key)`; use a new key for each
+new message. The waiting indicator refers to an active wait, not a daemon.
+Queued texts do not wake Codex. Messages returned to an agent become part
+of its model context. Closing the listener disables access (allow about
+30 seconds after a crash); it does not erase the inbox.
+
+Write mode uses `codex app-server --stdio` with `thread/resume` (read-only
+shell, no approvals) and `turn/start`. It rechecks the thread and latest turn
+before posting, then waits for the matching completion. This is a separate process,
 not a live attachment to the desktop UI. It uses the PC's Codex account,
 may consume credits and can access enabled tools. The shell sandbox does
 not prevent MCP side effects such as real camera access. Use only on idle
 chats; do not write to the same chat from desktop and phone simultaneously.
+An idle Desktop window can still own the thread for writing. When Codex
+rejects resume with an active writer, the phone cannot send into that
+thread. The bridge never takes over the writer or retries automatically.
 The latest-turn check is not an exclusive cross-process lock. An accepted
 request is not proof of completion; reconcile uncertain results on the PC
 before resending. Desktop refresh, provider compatibility and phone delivery
