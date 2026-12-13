@@ -326,6 +326,42 @@ is best-effort and does not attest delivery. For text estimates install
 in `%LOCALAPPDATA%/RoomContextBridge/o200k_base.tiktoken`. No download
 occurs while counting. Without it, text estimates show a question mark.
 
+## Android chat companion (experimental)
+
+From a Windows checkout with the desktop Codex executable on PATH and
+an editable install (`python -m pip install -e ".[mobile]"`), run
+`run-mobile.cmd`. Choose the PC's trusted private LAN IPv4, then up to ten
+existing local chats by list number or one by UUID. Enter defaults to read
+only. SEND also enables submitting requests. OK starts the HTTPS listener.
+Do not expose it on public networks or forward a router port.
+
+Open the displayed address on your own phone on the same network. The
+certificate is self-signed and changes per launch. Verify its SHA-256
+fingerprint against the PC before entering a code; if you cannot verify
+the certificate, do not pair. The QR contains only the address. Enter the
+eight-digit code within five minutes (five attempts, one paired tab).
+The session is held in tab session storage. Restart the launcher to pair
+again. Ctrl+C shuts down the bridge. Do not share the console or codes.
+
+The PC reads stored chat text through Codex app-server. No conversation
+database is copied to this project. The display is a subset: five turns per
+page, at most 30 text items and 16,000 characters per item, not files,
+tool traces or all internal events. Use Android keyboard dictation for
+voice input; your keyboard provider determines where it is transcribed.
+The client does not collect audio or provide offline transcription.
+
+Write mode runs `codex exec --sandbox read-only resume <id> -` via stdin
+in the selected chat's working directory. This is a separate CLI process,
+not a live attachment to the desktop UI. It uses the PC's Codex account,
+may consume credits and can access enabled tools. The shell sandbox does
+not prevent MCP side effects such as real camera access. Use only on idle
+chats; do not write to the same chat from desktop and phone simultaneously.
+The latest-turn check is not an exclusive cross-process lock. An accepted
+request is not proof of completion; reconcile uncertain results on the PC
+before resending. Desktop refresh, provider compatibility and phone delivery
+must be verified for each installation. No automatic retries or new chat
+fallback. See [Codex app-server](https://learn.chatgpt.com/docs/app-server).
+
 ## Connect the agent profile
 
 After an editable install on Windows with the navigation extra, run

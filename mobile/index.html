@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<title>Room Context · Codex</title><link rel="stylesheet" href="/chat.css">
+<header><strong>Room Context</strong><span>Codex · ПК</span></header>
+<main id="pair" hidden>
+<h1>Подключение к ПК</h1>
+<label for="code">Одноразовый код</label>
+<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="00000000">
+<button id="connect">Подключиться</button>
+</main>
+<main id="chat" hidden>
+<nav><select id="threads" aria-label="Чат"></select><button id="refresh" aria-label="Обновить">↻</button></nav>
+<section id="feed"><button id="older" hidden>Ранее</button><div id="messages"></div></section>
+<div id="compose" hidden><textarea rows="2" maxlength="6000" id="text" placeholder="Сообщение" aria-label="Сообщение"></textarea><button id="send" aria-label="Отправить">↑</button></div>
+</main>
+<footer role="status" id="status">Подключение…</footer>
+<script src="/chat.js"></script></html>
