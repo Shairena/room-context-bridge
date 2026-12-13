@@ -73,6 +73,8 @@ class _FrameArchive:
     """Shared storage mechanics for separately identified frame archives."""
 
     _application_id: int
+    _description_bytes = 256
+    _preview_bytes = _MAX_PREVIEW_BYTES
     _source: str
 
     def __init__(self, path: str | Path):
@@ -163,7 +165,7 @@ class _FrameArchive:
         _validate_receipt_time(frame.received_at)
         _validate_edges(frame.edges)
         validate_still_image(frame.original_bytes, frame.original_mime, max_bytes=MAX_IMAGE_BYTES)
-        validate_still_image(frame.preview_jpeg, "image/jpeg", max_bytes=_MAX_PREVIEW_BYTES)
+        validate_still_image(frame.preview_jpeg, "image/jpeg", max_bytes=self._preview_bytes)
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT INTO frames (frame_id, received_at, original_png, preview_jpeg, edges) "
@@ -197,7 +199,7 @@ class _FrameArchive:
                     or (original_mime == "image/jpeg" and not signature.startswith(b"\xff\xd8\xff"))):
                 raise ValueError("invalid_synthetic_archive")
             if description is not None:
-                validate_description(description)
+                validate_description(description, max_bytes=self._description_bytes)
         return [{"frame_id": frame_id, "received_at": received_at, "source": self._source,
                  "capture_time": None, "position": None, "description": description, "original_mime": original_mime}
                 for frame_id, received_at, description, original_mime, _signature in rows]
@@ -212,18 +214,17 @@ class _FrameArchive:
                 "FROM frame_original_mime WHERE frame_original_mime.frame_id = frames.frame_id) "
                 "ELSE 'image/png' END")
 
-    @staticmethod
-    def _description_query(db: sqlite3.Connection) -> str:
+    def _description_query(self, db: sqlite3.Connection) -> str:
         present = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='frame_descriptions'").fetchone()
         if not present:
             return "NULL"
-        return ("(SELECT CASE WHEN length(CAST(description AS BLOB)) <= 256 THEN description END "
+        return (f"(SELECT CASE WHEN length(CAST(description AS BLOB)) <= {self._description_bytes} THEN description END "
                 "FROM frame_descriptions WHERE frame_descriptions.frame_id = frames.frame_id)")
 
     def set_description(self, frame_id: str, description: str, *, expected_description=_ANY_DESCRIPTION,
                         expected_frame: SimulatedFrame | None = None) -> bool:
         _validate_frame_id(frame_id)
-        validate_description(description)
+        validate_description(description, max_bytes=self._description_bytes)
         if expected_frame is not None and (not isinstance(expected_frame, SimulatedFrame) or expected_frame.frame_id != frame_id):
             raise ValueError("invalid_expected_frame")
         with self._connection() as db:
@@ -257,7 +258,7 @@ class _FrameArchive:
                              f"substr(edges, 1, 1025), {descriptions}, {mime} FROM frames "
                              "WHERE sequence = (SELECT sequence FROM frames WHERE (? IS NULL OR frame_id = ?) "
                              "ORDER BY sequence DESC LIMIT 1)",
-                             (MAX_IMAGE_BYTES, _MAX_PREVIEW_BYTES, frame_id, frame_id)).fetchone()
+                             (MAX_IMAGE_BYTES, self._preview_bytes, frame_id, frame_id)).fetchone()
         if row is None:
             return None
         frame_id, received_at, original, preview, edges, description, original_mime = row
@@ -269,9 +270,9 @@ class _FrameArchive:
         _validate_receipt_time(frame.received_at)
         _validate_edges(frame.edges)
         if frame.description is not None:
-            validate_description(frame.description)
+            validate_description(frame.description, max_bytes=self._description_bytes)
         validate_still_image(frame.original_bytes, frame.original_mime, max_bytes=MAX_IMAGE_BYTES)
-        validate_still_image(frame.preview_jpeg, "image/jpeg", max_bytes=_MAX_PREVIEW_BYTES)
+        validate_still_image(frame.preview_jpeg, "image/jpeg", max_bytes=self._preview_bytes)
         return frame
 
     def get(self, frame_id: str) -> ArchivedFrame | None:

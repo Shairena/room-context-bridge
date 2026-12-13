@@ -3,7 +3,7 @@
 import secrets
 from datetime import datetime, timezone
 
-from .phone_image import prepare_phone_image
+from .phone_image import MAX_PHONE_DESCRIPTION_BYTES, MAX_PHONE_PREVIEW_BYTES, prepare_phone_image
 from .simulated_stream import SimulatedFrame
 from .synthetic_archive import ArchivedFrame, _FrameArchive
 
@@ -13,6 +13,8 @@ class VideoFrameArchive(_FrameArchive):
 
     _application_id = 0x52434256
     _source = "video_stream"
+    _description_bytes = MAX_PHONE_DESCRIPTION_BYTES
+    _preview_bytes = MAX_PHONE_PREVIEW_BYTES
 
     def add(self, frame):
         raise ValueError("use_add_received")
@@ -20,9 +22,11 @@ class VideoFrameArchive(_FrameArchive):
     def add_received(self, image: bytes, content_type: str) -> str:
         return self.add_received_with_preview(image, content_type)[0]
 
-    def add_received_with_preview(self, image: bytes, content_type: str) -> tuple[str, bytes]:
+    def add_received_with_preview(self, image: bytes, content_type: str, *, rotation: int = 0,
+                                  max_dimension: int = 512) -> tuple[str, bytes]:
         received_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-        _, preview = prepare_phone_image(image, content_type, include_edges=False)
+        _, preview = prepare_phone_image(image, content_type, include_edges=False, rotation=rotation,
+                                         max_dimension=max_dimension)
         frame_id = secrets.token_hex(16)
         frame = SimulatedFrame(frame_id, received_at, None,
                                image if content_type == "image/png" else None, preview, "",

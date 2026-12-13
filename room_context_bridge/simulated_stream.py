@@ -47,9 +47,9 @@ class SimulatedFrame:
         return self.original_png if self.original_mime == "image/png" else self.original_jpeg
 
 
-def validate_description(description: str) -> None:
-    if (not isinstance(description, str) or len(description) > 256 or not description.strip() or not description.isprintable()
-            or len(description.encode("utf-8")) > 256):
+def validate_description(description: str, *, max_bytes: int = 256) -> None:
+    if (not isinstance(description, str) or len(description) > max_bytes or not description.strip() or not description.isprintable()
+            or len(description.encode("utf-8")) > max_bytes):
         raise ValueError("invalid_frame_description")
 
 

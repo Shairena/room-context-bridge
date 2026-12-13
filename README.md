@@ -2,6 +2,123 @@
 
 A local, simulator-first room-state bridge for Codex. Experimental read-only vacuum sources have been exercised with local simulators, not physical devices. Demo coordinates are synthetic and are labeled as such.
 
+## Read-only Mi Home marker
+
+With the matching Mi Home map visible, run
+`python -X utf8 -m room_context_bridge.mi_map --transport N` in the activated
+environment. Choose the current Android transport ID from `adb devices -l`;
+it can change after reconnection. Optional `--samples 3` reads a short series.
+This Windows prototype assumes the installed scrcpy 5.1 directory and an
+operator-supplied local calibration in %LOCALAPPDATA%/RoomContextBridge/mi-map.json.
+It reads the foreground screen in memory and emits no screenshot. Keep
+private calibration outside the repository. No input or movement is sent.
+
+The calibration specifies screen size, wall color samples, search box,
+grid origin, pixel step and original plan hash. A mismatch or ambiguous
+icon returns unavailable. This is specific to one theme, icon and zoom.
+Marker bearing is the radial tick on the icon, clockwise from screen up;
+marker displacement is the change between consecutive accepted samples
+of at least six screen pixels. Neither proves body orientation or motion.
+Unchanged coordinates do not prove a stop. Not a navigation source.
+
+## Local screenshot editor
+
+Open [map-editor/index.html](map-editor/index.html) directly in a modern
+browser, or double-click `run-map.cmd` on Windows. The example is fictional.
+Load, paste or drop a local PNG, JPEG or WebP. Select the map region with
+the crop tool to ignore UI and spurious rooms. Re-detection replaces the
+draft; undo restores the prior state. Color segmentation is heuristic:
+similar rooms may merge, and labels, tracks or furniture may split a region.
+Correct the layout with the brush and eraser. Confirm labels, doors, base
+and excluded cells manually. The editor does not contact a device.
+
+Download JSON to keep an editable draft or SVG for a visual plan. JSON
+uses row-major cells (0 unknown, -1 excluded, positive room IDs), top-left
+origin, x right and y down. Doors are markers, not navigability claims.
+The source image is not embedded. Importing the previous local rectangle
+notes converts geometry only: keep the original file for owner notes.
+Plans are private; keep exports outside the repository. No motion is
+authorized. The live room state is separate.
+Icons: Lucide, see [license](map-editor/LICENSE-icons.txt).
+
+Use `run-map.cmd` for the shared editor (Python in the checkout's .venv).
+The direct HTML file remains standalone. Keep the launcher running while
+editing. Saving for agents explicitly publishes the grid, labels, doors and
+base, not the screenshot, to all local bridge clients. The original and
+agent copy persist in %LOCALAPPDATA%/RoomContextBridge/shared_plan.sqlite3.
+The annotated view refreshes periodically. Furniture is an overlay inside
+one room. Removing its label removes that item; removing a fill label keeps
+the filled cells. Reset restores the copy, replacing the original clears
+all annotations, and disabling sharing removes both records, not exports or
+copies already received. This is not encrypted or isolated from other local
+processes. Treat all labels as untrusted. JSON export includes visible
+annotations but importing it as a new base imports geometry only.
+
+Restart MCP to discover `read_editor_map(y=0, rows=0, original=False)` and
+`annotate_editor_map(version, x, y, text, room_id=0, width=1, height=1,
+furniture=False, update_id="")`. Read up to 20 rows per call. Use the latest
+version for every write. Positive room IDs fill unknown cells; furniture
+uses room_id 0 and a rectangle inside one room. Up to 64 annotations.
+CLI: `python -m room_context_bridge.shared_plan --rows 10`; use `--note`
+with a JSON object of the same write arguments. Both paths use the same store.
+
+## Observation journal
+
+The local editor (`run-map.cmd`) shows a searchable journal and optional
+numbered markers on the annotated map. The agent chooses what is worth
+recording. No frame polling or automatic image analysis is started.
+
+MCP tools: `remember_observation`, `find_observations`, `object_history`,
+`last_seen`, `add_correction`, `mark_interest`. Restart the MCP server to
+discover them. CLI equivalent: `python -X utf8 -m room_context_bridge.observations`
+with one of `remember/find/history/last/correct/interest` and a JSON object.
+Use a stable subject per object, an optional place and furniture anchor ID
+from read_editor_map, and a short reference, not a path or credentials.
+An anchor identifies furniture, not an object's measured location. Pins
+follow that furniture on the same original plan. They represent past records
+on the current results page, never obstacles or present occupancy.
+
+Source is a claim, not verified identity. Keep corrections separate. A
+not_seen report never cancels a sighting. Last seen uses observation time
+when supplied, otherwise record time, and includes the latest three linked
+corrections. Text search is Unicode case-insensitive substring matching,
+not semantic inference. Exact consecutive repeats per subject are suppressed.
+Marking interest does not schedule a camera request.
+
+Reports are persistent plaintext in
+`%LOCALAPPDATA%/RoomContextBridge/observations.sqlite3`, separate from
+the four-frame archive. Only use with trusted local clients: all bridge
+clients may read or append reports and could relay them to a provider.
+Disabling map sharing or deleting a photo does not delete the journal.
+To discard the entire journal, close bridge processes and remove that
+database locally. No journal content is included in map exports.
+
+## Virtual navigation (no device access)
+
+Install the extra with `python -m pip install -e ".[navigation]"`.
+Open the shared map's annotated view via `run-map.cmd` to watch or
+select a goal. The editor is optional: an agent can drive the simulation
+directly through MCP `virtual_navigation` or the CLI.
+
+1. Call `virtual_navigation(action="status")` for current grid position and
+   version. Use `read_editor_map` for the map, doors, notes and furniture.
+2. With the current version and integer cell coordinates, call
+   `virtual_navigation(action="preview", x=…, y=…, version=…)` for the path
+   or `action="go"` to start immediately, without a preview or UI approval.
+3. Poll status until arrived. Stop freezes the marker, subsequent go starts
+   there. Reset with current version returns it to base. A changed map
+   invalidates a run; inspect the revision before resetting. To travel back
+   instead of resetting, use go with the map's base coordinates.
+
+CLI: `python -m room_context_bridge.virtual_nav status`, then
+`python -m room_context_bridge.virtual_nav go --version VERSION --x X --y Y`.
+All callers share one virtual marker. NetworkX A* uses four-neighbor unit
+steps on positive cells, blocking furniture. Room transitions require a
+door marker on either endpoint. This is a point, not a physical footprint.
+Progress is derived from elapsed wall time at 4 cells/s, including while
+closed or suspended. No physical commands, camera requests or live pose
+updates are generated. Simulation is never proof of traversability.
+
 ## Requirements
 
 - Python 3.12 or newer
@@ -101,6 +218,127 @@ Older maps with no grid remain valid and are reported as having no supplied
 geometry. The grid is a representation of provided data, not a reconstruction
 from room names or camera frames. A Home Assistant map image can be converted
 only with explicitly supplied calibration and palette, as described below.
+
+## Android IP Webcam to local Ollama
+
+On Windows, start `run-phone.cmd` from the installed checkout. Requires
+Tkinter and Pillow. No vacuum, browser, MCP setup or Home Assistant is needed.
+Use [IP Webcam](https://play.google.com/store/apps/details?id=com.pas.webcam)
+on a trusted isolated network. Disable cloud streaming, use dedicated access
+credentials and start the phone server manually. Enter its private IPv4:port.
+This adapter requests `/shot.jpg` over **unencrypted HTTP** with optional Basic
+authentication. Only use it where interception is an acceptable risk.
+It does not control the Android app or verify its networking. The endpoint
+and authentication must be checked on the actual app version. See the
+[setup reference](https://www.home-assistant.io/integrations/android_ip_webcam/)
+and [JPEG example](https://www.mgco.jp/mssenglish/PDF/EM/R/emrgp30_b.pdf#page=158)
+(accessed 2026-12-12).
+
+Use the single-frame button first. Periodic mode waits the configured seconds
+after each completed cycle and stops on failure. Stop also clears the preview;
+it cannot retract a previous request or turn off the phone server. The optional
+description uses the prepared JPEG and local Ollama at 127.0.0.1:11434 with
+`qwen3.5:4b` by default. You can select 2B instead; a successful phone
+capture remembers the selection. Treat captions as untrusted. Nothing is sent to a chat.
+For Android IP Camera use the full HTTPS address with port. This selects
+`/video/snapshot`; compare the certificate fingerprint on first use.
+Password saving is on by default. After a successful frame, Windows Credential
+Manager stores the password under a target specific to the address, login
+and certificate. Leave the password field empty to reuse it after confirmation.
+Unchecking the box deletes the last remembered connection's password, not
+older targets. Other processes under your Windows account may access it.
+`%LOCALAPPDATA%/RoomContextBridge/phone.json` contains the address, login,
+fingerprint, interval and preferences, never the password. Phone window frame
+storage is on by default and can be disabled. Agent captures are retained.
+When enabled, the unencrypted `phone_frames.sqlite3` in the same folder keeps
+four received JPEGs, previews and available descriptions. Disabling storage
+does not erase previous records. Receipt time is not exposure time.
+The phone archive also exports originals to `Снимки` and UTF-8 captions to
+`Описания` under the same local application folder. Matching names use local
+receipt time, with fractional seconds for collisions. A missing caption is
+marked as such; comparisons append to the matching text. On eviction only
+unchanged managed files are removed. Export is not atomic with SQLite:
+interruption or locked files may leave extra copies. These files are not encrypted.
+
+The phone viewer separately logs successful Qwen captions by default to
+`%LOCALAPPDATA%/RoomContextBridge/phone_descriptions.txt`, including each
+comparison result, receipt timestamp, rotation, mode, size and response time.
+Use History to open it. This local plaintext log contains no images but may
+reveal private details. It persists until manually removed, independently of
+frame eviction. Disable logging before a session to skip new log entries.
+
+## Agent phone access
+
+The phone viewer uses 1536 px by default and has a one-off 2048 px button.
+The prompt editor saves the detailed prompt locally for subsequent captures
+and agent questions. These settings are plaintext; do not enter secrets.
+
+After a successful HTTPS capture with a saved password, the operator can
+enable agent snapshots in the viewer. Off by default. This is a persistent
+permission for **all** clients of this local MCP server and local CLI, not a
+per-agent allowlist. It is bound to the saved endpoint, login and certificate.
+Only enable it for trusted clients. Closing the window or stopping periodic
+sampling does not revoke access. Uncheck the permission to revoke new calls;
+requests already sent cannot be recalled. This is not OS-level isolation.
+
+- `phone_camera_status()` reads local settings only, not live connectivity.
+- `describe_phone_view(question="", max_dimension=1536)` requests a real frame,
+  optionally at 2048. A single-line question (up to 500 characters) applies
+  only to that call. The selected local model receives the JPEG; the caller
+  gets untrusted text, not image bytes. The client can forward that text to
+  external services. Agent snapshots and their captions share the local
+  four-frame archive and exported pairs, not the separate text history.
+  Do not repeat uncertain requests automatically.
+- `phone_view_with_thumbnail` takes the same arguments but returns the
+  description and a JPEG limited to 512 px from the same original. Requires
+  the separate thumbnail checkbox (off by default); without it this request
+  is refused before capture. The CLI equivalent `--agent-thumbnail` emits
+  base64 JPEG in JSON; do not log it. The permission applies to all bridge
+  clients. This does not change separate archive-resource permissions.
+
+Restart an existing MCP server to discover the new tools. Alternatively use
+`python -m room_context_bridge.phone_viewer --agent-status` or, for **one real
+capture**, `python -m room_context_bridge.phone_viewer --agent-view --size 2048`
+from the activated local environment. The busy guard is process-local.
+
+### Agent-directed vision and counters
+
+The agent decides what to request. For uncertain tasks call
+`describe_phone_view` first. Use the resulting `frame_id` with
+`get_phone_thumbnail(frame_id)` only if visual evidence is needed. It returns
+the image and ID, not another caption. No capture, latest-frame fallback,
+automatic escalation or model request occurs. Only new retained agent
+frames bound to the same target qualify, not manual captures. Both permissions
+are required at read time. For known visual tasks request text and JPEG together
+to avoid a second turn. CLI: `--frame-thumbnail FRAME_ID` (decode the JPEG
+locally; never feed the base64 string to a language model as text).
+
+The phone window, MCP `phone_token_usage()` and CLI `--usage` show local
+aggregates since installation in `vision_usage.sqlite3`. Qwen prompt and
+completion counts are server-reported phone responses, not image-only.
+Missing usage is unknown. Agent payload estimates count successful text
+blocks (o200k_base) and JPEGs (32 px patches times 1.2, rounded up as an
+illustrative assumption). They exclude tool schemas, wrappers, extra turns,
+cache, CLI encoding and assistant outputs; they are not Codex billing.
+No photo, question, caption or frame ID is stored in this meter. Accounting
+is best-effort and does not attest delivery. For text estimates install
+`.[tokens]` and place the verified [o200k_base vocabulary](https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken)
+in `%LOCALAPPDATA%/RoomContextBridge/o200k_base.tiktoken`. No download
+occurs while counting. Without it, text estimates show a question mark.
+
+## Connect the agent profile
+
+After an editable install on Windows with the navigation extra, run
+`connect-codex.cmd` from this checkout, then restart Codex. The script
+registers a user-level stdio server with the Codex CLI, leaving existing
+`room_context` entries alone. Only use it on a trusted account: other agents
+using this configuration can read the shared map and journal, append notes,
+run simulations and request real phone captures subject to the viewer's
+permissions. The server supplies tool instructions and the default prompt.
+It exposes no physical movement, ADB, raw archive or vacuum refresh tools.
+It does not start a background agent or a mobile listener. Disconnect with
+`codex mcp remove room_context`. The full profile below is an alternative,
+not an additional step.
 
 ## Connect MCP to Codex manually
 
