@@ -14,7 +14,6 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from uuid import UUID
 
 from aiohttp import web
 from cryptography import x509
@@ -22,7 +21,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from .jsonrpc_client import JsonRpcClient
-from . import phone_chat
+from . import phone_chat, voice, reply_voice
 
 ROOT = Path(__file__).resolve().parents[1] / "mobile"
 
@@ -56,7 +55,7 @@ async def codex():
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
-        rpc = MobileRpc(proc.stdout, proc.stdin, max_line_bytes=32*1024*1024)
+        rpc = JsonRpcClient(proc.stdout, proc.stdin, max_line_bytes=32*1024*1024)
         await rpc.initialize({"name":"room_mobile","version":"0.1"})
         yield rpc
     finally:
@@ -75,50 +74,11 @@ async def request(rpc, method, **params):
     return response["result"]
 
 
-async def choose():
-    async with codex() as rpc:
-        cursor, chats = None, {}
-        while True:
-            answer = input("Шаг 2. ID чата (UUID) или Enter для списка: ").strip()
-            if not answer:
-                break
-            try:
-                tid = str(UUID(answer))
-                thread = (await request(rpc, "thread/read", threadId=tid, includeTurns=False))["thread"]
-                if thread["id"] == tid:
-                    return {tid: (thread.get("name") or tid, thread["cwd"])}
-            except ValueError:
-                pass
-            print("Не удалось выбрать чат. Проверьте ID или нажмите Enter для списка.")
-        while True:
-            page = await request(rpc, "thread/list", limit=20, cursor=cursor, archived=False)
-            for item in page["data"]:
-                title = item.get("name") or item.get("preview") or "Без названия"
-                chats[str(UUID(item["id"]))] = " ".join(title.split())[:72]
-            for i, (tid,title) in enumerate(chats.items(), 1):
-                print(f"{i:3}. [{tid[:8]}] {title}")
-            cursor = page.get("nextCursor")
-            answer = input("Номера чатов через пробел, + ещё, либо точный UUID: ").strip()
-            if answer == "+" and cursor:
-                continue
-            try:
-                if "-" in answer:
-                    ids = [str(UUID(answer))]
-                else:
-                    numbers = [int(i) for i in answer.split()]
-                    ids = [list(chats)[i-1] for i in numbers] if all(1 <= i <= len(chats) for i in numbers) else []
-            except ValueError:
-                ids = []
-            if not 1 <= len(ids) <= 10:
-                print("Укажите от 1 до 10 номеров из списка или один UUID.")
-                continue
-            selected = {}
-            for tid in ids:
-                thread = (await request(rpc,"thread/read",threadId=tid,includeTurns=False))["thread"]
-                if thread["id"] != tid:
-                    raise ValueError
-                selected[tid] = (chats.get(tid) or thread.get("name") or tid, thread["cwd"])
-            return selected
+async def single_chat(rpc, tid):
+    thread = (await request(rpc, "thread/read", threadId=tid, includeTurns=False))["thread"]
+    if thread["id"] != tid:
+        raise ValueError
+    return {tid: (thread.get("name") or tid, thread["cwd"])}
 
 
 def certificate(address):
@@ -155,96 +115,108 @@ def messages(turns):
     return result[-30:]
 
 
-def failure_kind(block):
-    markers = {b"not inside a trusted directory": "directory",
-               b"unexpected argument": "arguments",
-               b"failed to read stdin": "stdin",
-               b"context window": "context",
-               b"failed to resume": "resume",
-               b"stream disconnected": "connection",
-               b"usage limit": "limit",
-               b"no rollout": "resume", b"no session": "resume",
-               b"thread not found": "resume", b"not logged in": "login",
-               b"unauthorized": "login", b"authentication": "login",
-               b"login required": "login", b"permission denied": "access",
-               b"access is denied": "access", b"os error 5)": "access",
-               b"sandbox": "sandbox", b"config.toml": "config",
-               b"loading config": "config", b"not supported": "unsupported",
-               b"already in use": "busy", b"already running": "busy",
-               b"not found": "missing", b"os error 2)": "missing",
-               b"timed out": "connection", b"failed to connect": "connection",
-               b"too large": "size", b"too long": "size",
-               b"non-interactive": "interactive", b"requires approval": "interactive"}
-    return next((name for marker, name in markers.items() if marker in block), None)
-
-
-def rpc_failure(error):
-    if not isinstance(error, dict):
-        return "process"
-    if "already has an active writer" in str(error.get("message", "")).lower():
-        return "active_writer"
-    data = error.get("data")
-    if isinstance(data, dict) and data.get("type") == "modelProviderMismatch":
-        return "provider"
-    category = failure_kind(str(error.get("message", "")).lower().encode())
-    code = error.get("code")
-    return category or (f"RPC {code}" if type(code) is int else "process")
-
-
-class MobileRpc(JsonRpcClient):
-    watching = None
-
-    async def _read(self):
-        message = await super()._read()
-        # A short turn may complete before the turn/start response arrives.
-        if self.watching and message.get("method") == "turn/completed":
-            params = message.get("params", {})
-            if params.get("threadId") == self.watching:
-                turn = params["turn"]
-                if len(self.finished) >= 16:
-                    raise ConnectionError
-                self.finished[turn["id"]] = (turn["status"], turn.get("error"))
-        return message
-
-    async def post_text(self, tid, text):
-        self.finished = {}
-        self.watching = tid
-        result = await self.request("turn/start", {
-            "threadId": tid, "input": [{"type": "text", "text": text}],
-        })
-        if "error" in result:
-            return "opened:" + rpc_failure(result["error"])
-        turn = result["result"]["turn"]
-        turn_id = turn["id"]
-        if not isinstance(turn_id, str) or not turn_id:
-            return "opened:process"
-        if turn.get("status") in ("completed", "failed", "interrupted"):
-            self.finished[turn_id] = (turn["status"], turn.get("error"))
-        async with asyncio.timeout(900):
-            while turn_id not in self.finished:
-                message = await self._read()
-                if "id" in message:
-                    return "started:interactive"
-        status, error = self.finished[turn_id]
-        if status == "completed":
-            return None
-        return "failed:" + (rpc_failure(error) if error else "interrupted")
-
-
 class Companion:
-    def __init__(self, chats, writable, messaging=False):
+    def __init__(self, chats):
         self.chats = chats
-        self.messaging = messaging
         self.owner = secrets.token_hex(16)
-        self.writable = writable
         self.pin = str(secrets.randbelow(10**8)).zfill(8)
         self.attempts = 0
         self.expires = time.monotonic()+300
         self.session = None
-        self.busy = set()
-        self.pending = {}
-        self.attempt_ids = {}
+        self.dictation = None
+        self.speech = voice.Dictation()
+        self.playback = asyncio.Lock()
+        self.speaking = None
         self.lock = asyncio.Lock()
+        self.shot_target = None
+        self.shot_job = None
+        self.shots = {}
+
+    def allow_shots(self, target):
+        if self.shot_job and not self.shot_job.done():
+            self.shot_job.cancel()
+        self.shot_target = target
+        self.shots.clear()
+
+    def shot_state(self, tid):
+        if not self.shot_target:
+            return None
+        if phone_chat.perception.target()!=self.shot_target:
+            self.allow_shots(None)
+            return None
+        return self.shots.setdefault(tid,{"ticket":secrets.token_hex(16),"phase":"idle"})
+
+    def request_shot(self, tid, ticket):
+        state = self.shot_state(tid)
+        if not state or not isinstance(ticket,str) or not ticket:
+            raise web.HTTPForbidden()
+        if ticket==state.get("used"):
+            return dict(state)
+        if ticket!=state["ticket"] or (self.shot_job and not self.shot_job.done()):
+            raise web.HTTPConflict()
+        with phone_chat.database() as db:
+            phone_chat.channel(db,tid,self.owner)
+        state.clear()
+        state.update(ticket=secrets.token_hex(16),used=ticket,phase="capture")
+        self.shot_job = asyncio.create_task(self.capture(tid,state))
+        return dict(state)
+
+    async def capture(self,tid,state):
+        from . import phone_viewer as camera
+        def valid():
+            if (self.shots.get(tid) is not state or time.monotonic()>=self.expires
+                    or camera.agent_settings()!=config or camera.agent_target(config)!=self.shot_target):
+                raise PermissionError
+            with phone_chat.database() as db:
+                phone_chat.channel(db,tid,self.owner)
+        try:
+            config = camera.agent_settings()
+            valid()
+            preview = camera.thumbnails_enabled(config)
+            data = await camera.fetch_agent_frame(config)
+            valid()
+            received = datetime.now().astimezone()
+            angle = int(config.get("rotation","0°")[:-1])
+            size = config.get("default_size",1536)
+            if size not in camera.SIZES:
+                raise ValueError
+            _,jpeg = await asyncio.to_thread(camera.prepare_phone_image,data,"image/jpeg",
+                                            max_dimension=size,rotation=angle,include_edges=False)
+            valid()
+            state.update(phase="describing",received=received.strftime("%H:%M:%S"))
+            thumb = None
+            if preview and camera.thumbnails_enabled(config):
+                _,thumb = camera.prepare_phone_image(data,"image/jpeg",max_dimension=512,
+                                                     rotation=angle,include_edges=False)
+            frame = secrets.token_hex(16)
+            archive = None
+            if config.get("save_frames",True):
+                archive = camera.phone_archive(Path(os.environ["LOCALAPPDATA"])/"RoomContextBridge")
+                frame,jpeg = archive.add_received_with_preview(data,"image/jpeg",max_dimension=size,rotation=angle)
+                original = archive.get(frame)
+            model = config.get("preferred_model","qwen3.5:4b")
+            if model not in camera.MODELS:
+                raise ValueError
+            valid()
+            try:
+                text = await camera.describe_jpeg("http://127.0.0.1:11434/v1",model,jpeg,
+                    no_think=True,room_detail=True,phone=True,prompt=camera.room_prompt(config))
+            except Exception:
+                text = None
+            valid()
+            if archive and original and text:
+                try:
+                    archive.set_description(frame,text,expected_frame=original)
+                except Exception:
+                    pass  # The independent preview survives archive eviction.
+            if not camera.thumbnails_enabled(config):
+                thumb = None
+            valid()
+            label = f"Снимок {state['received']} · {model}: {text or 'описание недоступно'}"
+            mid = phone_chat.publish_shot(tid,self.owner,"shot_"+frame,self.shot_target,thumb,label[:6000])
+            state.update(phase="ready" if text else "no_caption",mid=mid)
+        except Exception:
+            state["phase"] = "delivery_error" if "received" in state else "camera_error"
 
     async def history(self, tid, cursor=None):
         async with self.lock:
@@ -252,44 +224,113 @@ class Companion:
                 return await request(rpc,"thread/turns/list",threadId=tid,limit=5,
                                      sortDirection="desc",itemsView="full",cursor=cursor)
 
-    async def send(self, tid, text, latest_id):
-        cwd = self.chats[tid][1]
-        if not Path(cwd).is_dir():
-            return "startup:directory"
-        stage = "startup"
+    def authenticated(self, req):
+        return (self.session and time.monotonic() <= self.expires
+                and secrets.compare_digest(req.headers.get("X-Room-Session","").encode(),
+                                           self.session.encode()))
+
+    async def dictate(self, req):
+        if (req.headers.get("Origin") != self.origin
+                or not self.authenticated(req) or req.headers.get("X-Room-Chat") not in self.chats):
+            raise web.HTTPForbidden()
+        if (req.content_type != "application/octet-stream" or req.headers.get("Content-Encoding")
+                or not req.content_length or not 6400 <= req.content_length <= voice.MAX_BYTES
+                or req.content_length % 2):
+            raise web.HTTPBadRequest()
+        if not voice.available():
+            raise web.HTTPServiceUnavailable()
+        async with asyncio.timeout(25):
+            audio = await req.clone(client_max_size=voice.MAX_BYTES+1).read()
+        if not self.authenticated(req):
+            raise web.HTTPForbidden()
+        if self.dictation and not self.dictation.done():
+            raise web.HTTPConflict()
+        self.dictation = asyncio.create_task(self.speech.recognize(audio))
         try:
-            async with codex() as rpc:
-                stage = "resume"
-                response = await rpc.request("thread/resume", {
-                    "threadId": tid, "excludeTurns": True, "cwd": cwd,
-                    "sandbox": "read-only", "approvalPolicy": "never",
-                })
-                if "error" in response:
-                    return stage + ":" + rpc_failure(response["error"])
-                info = response["result"]
-                thread = info["thread"]
-                if thread["id"] != tid or Path(thread["cwd"]) != Path(cwd):
-                    return "resume:different_thread"
-                if (info.get("sandbox", {}).get("type") != "readOnly"
-                        or info["sandbox"].get("networkAccess", False)
-                        or info.get("approvalPolicy") != "never"):
-                    return "resume:sandbox"
-                if thread.get("status", {}).get("type") != "idle":
-                    return "resume:busy"
-                stage = "opened"
-                page = await request(rpc, "thread/turns/list", threadId=tid, limit=1,
-                                     sortDirection="desc", itemsView="full")
-                last = page["data"][0] if page["data"] else {}
-                if last.get("id") != latest_id or last.get("status") not in ("completed", "failed", "interrupted"):
-                    return "opened:busy"
-                stage = "started"
-                return await rpc.post_text(tid, text)
-        except TimeoutError:
-            return stage + ":timeout"
-        except (ConnectionError, OSError):
-            return stage + ":connection"
-        except (ValueError, KeyError, TypeError, AttributeError):
-            return stage + ":protocol"
+            result = await asyncio.shield(self.dictation)
+        except Exception:
+            raise web.HTTPServiceUnavailable() from None
+        finally:
+            if self.dictation.done():
+                self.dictation = None
+        return web.json_response(result)
+
+    async def play(self,req,tid,action,data):
+        request = data.get("request",secrets.token_hex(16))
+        if not isinstance(request,str) or not 1<=len(request)<=80:
+            raise web.HTTPBadRequest()
+        if self.playback.locked():
+            raise web.HTTPConflict()
+        target = None
+        with phone_chat.database() as db:
+            phone_chat.channel(db,tid,self.owner)
+            settings = reply_voice.settings(db,tid,self.owner)
+            key = reply_voice.preference(db,tid)
+            if action=="preview_voice":
+                key = data["speaker"]
+                text = reply_voice.SAMPLES[reply_voice.VOICES[key][0]]
+                speed,volume = data.get("speed",100),data.get("volume",65)
+            else:
+                speed,volume = settings["speed"],settings["volume"]
+                mid = data["mid"]
+                if type(mid) is not int or not 0 < mid < 2**63:
+                    raise web.HTTPBadRequest()
+                row = db.execute("SELECT text FROM messages WHERE chat=? AND id=? AND role='agent'",
+                                 (tid,mid)).fetchone()
+                if not row:
+                    raise web.HTTPNotFound()
+                text = row[0]
+                if action=="play_queued":
+                    queued = reply_voice.next_reply(db,tid,self.owner)
+                    if (not queued or queued["mid"]!=mid or queued["output"]!=settings["output"]
+                            or queued["output"]!=data["output"]):
+                        raise web.HTTPConflict()
+                    if queued["output"]=="redmi":
+                        target = db.execute("SELECT target FROM speech_settings WHERE chat=?",(tid,)).fetchone()[0]
+                        if not target:
+                            raise web.HTTPForbidden()
+                    # Claim before synthesis; a lost response must never replay speech.
+                    db.execute("DELETE FROM speech_queue WHERE mid=?",(mid,))
+
+        def allowed():
+            return self.authenticated(req) and req.transport is not None and not req.transport.is_closing()
+
+        async def render():
+            audio = await reply_voice.synthesize(key,text,speed,volume)
+            with phone_chat.database() as db:
+                phone_chat.channel(db,tid,self.owner)
+                if not allowed() or reply_voice.settings(db,tid,self.owner)!=settings:
+                    raise web.HTTPForbidden()
+                reply_voice.guard(db,reply_voice.duration(audio)+(10 if target else 1),tid,self.owner,request)
+            if target:
+                try:
+                    async with asyncio.timeout(reply_voice.duration(audio)+20):
+                        await reply_voice.broadcast(audio,target,allowed)
+                finally:
+                    with phone_chat.database() as db:
+                        reply_voice.release(db,tid,self.owner,request)
+                return web.json_response({"state":"uploaded"})
+            return web.Response(body=audio,content_type="audio/wav")
+
+        async with self.playback:
+            job = asyncio.create_task(render())
+            self.speaking = (tid,job,request)
+            try:
+                return await job
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
+                raise web.HTTPConflict() from None
+            except web.HTTPException:
+                raise
+            except Exception:
+                raise web.HTTPServiceUnavailable() from None
+            finally:
+                self.speaking = None
+
+    def interrupt_speech(self,tid,request=None):
+        if self.speaking and self.speaking[0]==tid and (request is None or self.speaking[2]==request):
+            self.speaking[1].cancel()
 
     async def api(self, req):
         if req.headers.get("Origin") != self.origin or req.content_type != "application/json":
@@ -305,64 +346,52 @@ class Companion:
                 self.attempts += 1
                 if not secrets.compare_digest(self.pin,str(data["pin"])):
                     raise web.HTTPForbidden()
-                if self.messaging:
-                    phone_chat.enable(self.chats,self.owner)
+                try:
+                    phone_chat.enable(self.chats,self.owner,exclusive=True)
+                except phone_chat.AlreadyPaired:
+                    raise web.HTTPConflict() from None
                 self.session = secrets.token_urlsafe(32)
                 self.expires = time.monotonic()+8*3600
                 return web.json_response({"session":self.session})
-            if (not self.session or time.monotonic()>self.expires or not secrets.compare_digest(
-                    req.headers.get("X-Room-Session",""),self.session)):
+            if not self.authenticated(req):
                 raise web.HTTPUnauthorized()
             if action == "list":
                 return web.json_response({"chats":{k:v[0] for k,v in self.chats.items()},
-                                          "writable":self.writable,"messaging":self.messaging})
+                                          "wakeChat":next((k for k in self.chats if k==phone_chat.wake_target()),None),
+                                          "voice":voice.available(),"speakers":reply_voice.catalog()})
             tid = data["id"]
             if tid not in self.chats:
                 raise web.HTTPForbidden()
-            if self.messaging and action in ("inbox","post"):
-                return web.json_response(phone_chat.phone_page(tid,self.owner,data if action=="post" else None))
-            job = self.pending.get(tid)
+            if action=="shot":
+                return web.json_response(self.request_shot(tid,data["ticket"]))
+            if action in ("preview_voice","speak","play_queued"):
+                return await self.play(req,tid,action,data)
+            if action=="stop_speech":
+                request = data["request"]
+                if not isinstance(request,str):
+                    raise web.HTTPBadRequest()
+                self.interrupt_speech(tid,request)
+                with phone_chat.database() as db:
+                    phone_chat.channel(db,tid,self.owner)
+                    reply_voice.release(db,tid,self.owner,request)
+                return web.json_response({"state":"stop_requested"})
+            if action in ("inbox","post","wake","scenes","mute","speaker"):
+                if action=="speaker":
+                    self.interrupt_speech(tid)
+                if action=="scenes" and type(data.get("enabled")) is not bool:
+                    raise web.HTTPBadRequest()
+                page = phone_chat.phone_page(
+                    tid,self.owner,data if action=="post" else None,
+                    mute=action=="mute",
+                    speaker=data["speaker"] if action=="speaker" else None,
+                    playback={k:data[k] for k in ("speed","volume","output") if k in data} if action=="speaker" else None,
+                    scenes=data["enabled"] if action=="scenes" else None,
+                    arm=data["enabled"] if action=="wake" else None)
+                page["shot"] = self.shot_state(tid)
+                return web.json_response(page)
             if action=="history":
                 page = await self.history(tid,data.get("cursor"))
-                job = self.pending.get(tid)
-                status = "idle"
-                reason = None
-                if job:
-                    status = "busy"
-                    if job.done():
-                        reason = "process" if job.cancelled() or job.exception() else job.result()
-                        status = "unknown" if reason else "done"
-                        if reason == "resume:active_writer":
-                            status = "not_sent"
-                return web.json_response({"messages":messages(page["data"]),"cursor":page.get("nextCursor"),
-                    "reason":reason, "attempt":self.attempt_ids.get(tid),
-                    "latest":page["data"][0]["id"] if page["data"] else None,"status":status})
-            if action=="acknowledge" and self.writable:
-                if (not job or not job.done() or tid in self.busy
-                        or data.get("attempt") != self.attempt_ids[tid]
-                        or not (job.cancelled() or job.exception() or job.result())):
-                    raise web.HTTPConflict()
-                del self.pending[tid], self.attempt_ids[tid]
-                return web.json_response({"ok":True})
-            if action=="send" and self.writable:
-                text = data["text"]
-                if not isinstance(text,str) or not 1<=len(text.strip())<=6000:
-                    raise ValueError
-                if tid in self.busy or (job and (not job.done() or job.cancelled() or job.exception()
-                                                or job.result() not in (None, "resume:active_writer"))):
-                    raise web.HTTPConflict()
-                self.busy.add(tid)
-                try:
-                    page = await self.history(tid)
-                    latest = page["data"][0] if page["data"] else {}
-                    if (not latest or latest.get("id") != data["latest"]
-                            or latest.get("status") not in ("completed","failed","interrupted")):
-                        raise web.HTTPConflict()
-                    self.attempt_ids[tid] = secrets.token_hex(12)
-                    self.pending[tid] = asyncio.create_task(self.send(tid,text,latest["id"]))
-                    return web.json_response({"queued":True, "attempt":self.attempt_ids[tid]})
-                finally:
-                    self.busy.discard(tid)
+                return web.json_response({"messages":messages(page["data"]),"cursor":page.get("nextCursor")})
             raise web.HTTPForbidden()
         except (ValueError,TypeError,LookupError,AttributeError,OSError,sqlite3.Error):
             raise web.HTTPBadRequest() from None
@@ -371,90 +400,68 @@ class Companion:
 async def headers(req, handler):
     response = await handler(req)
     response.headers.update({"Cache-Control":"no-store", "Referrer-Policy":"no-referrer",
-        "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         "X-Content-Type-Options":"nosniff"})
     return response
 
 
 def app_for(service):
+    async def stop_playback(app):
+        service.allow_shots(None)
+        if service.shot_job:
+            await asyncio.gather(service.shot_job,return_exceptions=True)
+        if service.speaking:
+            service.interrupt_speech(service.speaking[0])
+
+    async def stop_speech(app):
+        if service.dictation and not service.dictation.done():
+            service.dictation.cancel()
+            await asyncio.gather(service.dictation, return_exceptions=True)
+        await service.speech.close()
+
     async def asset(req):
         name = {"/":"index.html","/chat.js":"chat.js","/chat.css":"chat.css"}[req.path]
         return web.FileResponse(ROOT/name)
     app = web.Application(middlewares=[headers],client_max_size=32768)
+    app.on_shutdown.append(stop_playback)
+    app.on_cleanup.append(stop_speech)
     for route in ("/","/chat.js","/chat.css"):
         app.router.add_get(route,asset)
     app.router.add_post("/api",service.api)
+    app.router.add_post("/voice",service.dictate)
     return app
 
 
-async def main():
-    import qrcode
+def local_addresses():
     networks = [ipaddress.ip_network(n) for n in ("192.168.0.0/16","10.0.0.0/8","172.16.0.0/12")]
-    ips = sorted({ip for ip in socket.gethostbyname_ex(socket.gethostname())[2]
-                  if any(ipaddress.ip_address(ip) in n for n in networks)})
-    if not ips:
-        print("Не найден локальный адрес ПК. Проверьте подключение к домашней сети.")
-        raise SystemExit(1)
-    for number, ip in enumerate(ips, 1):
-        print(f"{number}. {ip}")
-    while True:
-        address = input("Шаг 1. Номер адреса ПК или сам IPv4: ").strip()
-        if address in ips:
-            break
-        if address.isascii() and address.isdecimal() and len(address) <= 4 and 1 <= int(address) <= len(ips):
-            address = ips[int(address)-1]
-            break
-        print("Выберите адрес ПК из списка. ID чата вводится отдельно на следующем шаге.")
-    print("Выбран адрес ПК:", address)
-    chats = await choose()
-    print("На телефоне будут доступны:", ", ".join(f"{k[:8]}: {v[0]}" for k,v in chats.items()))
-    print("Только для доверенной сети и личного телефона. Не публикуйте QR, адрес и код.")
-    print("MCP: переписка с агентом через отдельный журнал на ПК. Доступен локальным агентам с ID чата.")
-    print("SEND: прямой запуск Codex с инструментами, только если чат не открыт в Desktop.")
-    mode = input("MCP / SEND / Enter для чтения: ").strip().upper()
-    if mode not in ("MCP","SEND",""):
-        raise ValueError
-    if input("Открыть доступ в домашней сети? Введите OK: ")!="OK":
-        return
-    service = Companion(chats,mode=="SEND",mode=="MCP")
+    return sorted({ip for ip in socket.gethostbyname_ex(socket.gethostname())[2]
+                   if any(ipaddress.ip_address(ip) in n for n in networks)})
+
+
+async def serve(address, service, ready, *, on_end=None):
+    if address not in local_addresses():
+        raise ValueError("address_unavailable")
     ctx, fingerprint = certificate(address)
-    runner = web.AppRunner(app_for(service),access_log=None)
+    runner = web.AppRunner(app_for(service),access_log=None,shutdown_timeout=3)
     await runner.setup()
     try:
         site = web.TCPSite(runner,address,0,ssl_context=ctx)
         await site.start()
         service.origin = f"https://{address}:{runner.addresses[0][1]}"
         service.expires = time.monotonic()+300
-        print(service.origin)
-        qr=qrcode.QRCode(border=2)
-        qr.add_data(service.origin)
-        qr.print_ascii(invert=True)
-        print("Сверьте SHA-256 сертификата на телефоне перед вводом кода:",fingerprint)
-        print("Одноразовый код на 5 минут:", service.pin)
-        print("Ctrl+C — отключить. Время сеанса до 8 часов.")
+        ready(service,fingerprint)
         while time.monotonic() < service.expires:
             await asyncio.sleep(min(10,max(0,service.expires-time.monotonic())))
-            if service.messaging and service.session and time.monotonic()<service.expires:
+            if service.session and time.monotonic()<service.expires:
                 phone_chat.renew(service.owner)
     finally:
-        await runner.cleanup()
-        if service.messaging and service.session:
-            phone_chat.renew(service.owner,0)
-        for job in service.pending.values():
-            if not job.done():
-                job.cancel()
-        await asyncio.gather(*service.pending.values(),return_exceptions=True)
-
-
-if __name__=="__main__":
-    try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
-        pass
-    except FileNotFoundError as exc:
-        print("Не найден codex.exe. Проверьте установку Codex." if exc.args == ("codex.exe",)
-              else "Не найден файл для запуска подключения.")
-        raise SystemExit(1)
-    except Exception as exc:
-        print("Не удалось открыть подключение:",type(exc).__name__)
-        raise SystemExit(1)
+        service.expires = 0
+        try:
+            if on_end:
+                on_end()
+        finally:
+            try:
+                await runner.cleanup()
+            finally:
+                if service.session:
+                    phone_chat.renew(service.owner,0)

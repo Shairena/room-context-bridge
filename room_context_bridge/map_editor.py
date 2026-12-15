@@ -1,8 +1,6 @@
 """Serve the editor and its shared plan on an ephemeral loopback port."""
 import json
-import secrets
-import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from .shared_plan import annotate, editor
@@ -72,17 +70,3 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self.reply(code=400)
         self.reply(body)
-
-
-if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1",0), Handler) as server:
-        server.host = f"127.0.0.1:{server.server_port}"
-        server.key = secrets.token_hex(24)
-        url = f"http://{server.host}/#{server.key}"
-        print("Room Context Map | Ctrl+C to stop", flush=True)
-        if not webbrowser.open(url):
-            print(url, flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass

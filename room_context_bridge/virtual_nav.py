@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import secrets
 import sqlite3
 import time
 
@@ -44,7 +45,7 @@ def _position(nav, now):
     return step, path[step]
 
 
-def navigate(action="status", x=None, y=None, version=None, *, include_path=False):
+def navigate(action="status", x=None, y=None, version=None, *, include_path=False, expected_route=None):
     """Use one transaction for competing agents. Never infer a real pose."""
     out = {"simulation": True, "movement_authorized": False, "available": False}
     try:
@@ -59,6 +60,8 @@ def navigate(action="status", x=None, y=None, version=None, *, include_path=Fals
                 return dict(out, reason="stale_map")
             now = time.time()
             nav = state.get("virtual")
+            if expected_route is not None and (not nav or nav.get("route_id") != expected_route):
+                return dict(out, reason="route_changed")
             if nav and nav["version"] != state["version"]:
                 nav = None
                 if action != "reset":
@@ -78,6 +81,7 @@ def navigate(action="status", x=None, y=None, version=None, *, include_path=Fals
                 nav = {"path": path, "start": time.time(), "version": state["version"]}
                 step = 0
                 if action == "go":
+                    nav["route_id"] = secrets.token_hex(12)
                     state["virtual"] = nav
             if action == "stop" and nav and step < len(nav["path"])-1:
                 nav["stopped_at"] = step
@@ -94,6 +98,8 @@ def navigate(action="status", x=None, y=None, version=None, *, include_path=Fals
                        remaining_cells=remaining, step=step, step_seconds=STEP_SECONDS)
             if include_path or action == "preview":
                 out["path"] = path
+            if nav and "route_id" in nav:
+                out["route_id"] = nav["route_id"]
             return out
     except (OSError, sqlite3.Error, KeyError, ValueError):
         return dict(out, reason="plan_unavailable")

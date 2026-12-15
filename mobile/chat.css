@@ -28,3 +28,39 @@ textarea{resize:none}
 #mail p{margin:8px 0 14px;padding:10px 14px;border-radius:8px;max-width:92%;width:fit-content}
 #mail .agent{background:white;border:1px solid #d9e3df}
 #mail small{display:block;margin-top:4px;font-size:12px}
+#mic{display:grid;place-items:center;color:#096856}
+#mic:not(.recording) svg>rect,#mic.recording g{display:none}
+#mic.recording{background:#ac2939;color:white}
+#voiceInfo{display:flex;align-items:center;gap:8px;padding:4px 16px;flex-wrap:wrap}
+#voiceState{flex:1;min-width:120px;color:#23483f;font-size:14px}
+#voiceInfo button{font-size:14px}
+@media(max-width:400px){#compose{padding-inline:10px;gap:7px}}
+#wakeLabel{display:flex;align-items:center;gap:8px;padding:8px 16px;font-size:14px}
+#wake,#scenes{width:20px;height:20px;accent-color:#096856;margin:0;flex:none}
+#scenePanel{padding:7px 16px 0;border-top:1px solid #d9e3df}
+#scenePanel label{display:flex;align-items:center;gap:8px;font-size:14px}
+#sceneStatus{display:block;color:#365b52;overflow-wrap:anywhere}
+#intent{margin:0 16px 6px;border-bottom:1px solid #d9e3df;min-height:0;overflow:auto;max-height:24dvh}
+#intent summary{cursor:pointer;color:#096856;font-weight:600;padding:8px 0}
+#goal{white-space:pre-wrap;overflow-wrap:anywhere;padding-bottom:10px;font-size:15px}
+#hearing{display:flex;align-items:center;justify-content:space-between;padding:4px 16px;gap:8px;background:#ffe8df}
+#hearingStatus,#mute{color:#932b19;font-weight:600}
+#mute{font-size:14px}
+#speakerDialog{width:min(380px,94%);border:1px solid #c7d7d1;border-radius:8px;color:inherit;padding:20px}
+#speakerDialog::backdrop{background:#152c2866}
+#speakerDialog h2{margin:0 0 12px;font-size:20px}
+#speakerDialog label{display:block;font-size:14px;color:#425650;margin:10px 0}
+#speakerDialog select{display:block;width:100%;margin-top:4px;font-size:16px}
+.speakerActions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+#sample{width:100%;color:#096856}
+#saveSpeaker{color:white;background:#096856}
+#sampleStatus,#playStatus{font-size:14px;color:#963819;padding:4px 12px}
+#speakerSettings,.listen{display:inline-grid;place-items:center;color:#096856}
+.listen{float:right;margin-left:6px;border:0;padding:4px}
+#mail p.agent{display:flow-root}
+#speakerDialog input[type=range]{accent-color:#096856;margin:2px 0;padding:0;min-height:28px}
+#speaking{display:flex;align-items:center;justify-content:space-between;padding:4px 16px;background:#dcefe8}
+#stopPlayback{font-size:14px}
+#shutter{display:flex;align-items:center;gap:12px;padding:8px 16px}
+#shoot{display:flex;align-items:center;justify-content:center;gap:8px;background:#096856;color:white;min-height:52px;min-width:122px}
+#shotStatus{line-height:1.35;color:#18493f}

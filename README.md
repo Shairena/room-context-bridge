@@ -1,6 +1,42 @@
 # Room Context Bridge
 
-A local, simulator-first room-state bridge for Codex. Experimental read-only vacuum sources have been exercised with local simulators, not physical devices. Demo coordinates are synthetic and are labeled as such.
+## Coordination Center (Windows)
+
+Run `run-center.cmd` from the checkout with the project virtual environment
+and the mobile and navigation extras installed. Speech support is optional.
+The window starts offline. Choose a private PC address and a Codex thread
+by UUID or from recent chats, then confirm **Начать сеанс**. The pairing
+procedure below applies. Only one active pairing per chat is allowed.
+The Center uses MCP messaging. Wake, automatic hearing
+and scene delivery remain limited to the configured hook UUID.
+
+The PC session shows the current goal, recent decisions and phone messages.
+Inspecting the Events tab does not acknowledge the agent's queue. The
+Camera and Sound tab embeds the existing viewer. Use Settings for wake,
+scene delivery and speech output. The Map tab controls the shared virtual
+marker only; the full editor opens on loopback in a browser. Save edits
+before ending the session. Journal searches recent local observations.
+
+**Завершить сеанс** cancels this window's capture, hearing, paired server
+and tracked virtual movement and closes its map editor listener. It does
+not revoke persisted camera grants, stop the Android app or stop Codex itself.
+The optional phone_descriptions.txt journal stops appending at 10 MiB.
+Move it aside to resume logging; existing entries are not automatically deleted.
+
+## LEGO MINDSTORMS Robot Inventor 51515
+
+Install the `lego` extra, then use **LEGO → Обновить**. Choose a USB data
+cable or the outgoing serial COM port of a hub already paired in Windows.
+For Bluetooth, check the device assignment in Windows before opening a port.
+Discovery lists Bluetooth serial candidates, not arbitrary BLE devices.
+The USB filter uses [LEGO 0694:0010](https://github.com/pybricks/pybricksdev/blob/master/pybricksdev/resources/99-pybricksdev.rules).
+The reader opens the [serial transport](https://github.com/gpdaniels/spike-prime)
+at 115200 baud. It sends no commands, firmware or motor instructions.
+Battery and port IDs appear only if the hub streams compatible legacy
+[JSON telemetry](https://tuftsceeo.github.io/SPIKE-Web-Interface/ServiceDock_SPIKE.js.html).
+An open port alone does not establish hub identity or firmware compatibility.
+Disconnect or end the session to release the port. No serial log is written.
+
 
 ## Read-only Mi Home marker
 
@@ -24,7 +60,7 @@ Unchanged coordinates do not prove a stop. Not a navigation source.
 ## Local screenshot editor
 
 Open [map-editor/index.html](map-editor/index.html) directly in a modern
-browser, or double-click `run-map.cmd` on Windows. The example is fictional.
+browser, or use the Center’s Map tab → Open editor on Windows. The example is fictional.
 Load, paste or drop a local PNG, JPEG or WebP. Select the map region with
 the crop tool to ignore UI and spurious rooms. Re-detection replaces the
 draft; undo restores the prior state. Color segmentation is heuristic:
@@ -41,7 +77,7 @@ Plans are private; keep exports outside the repository. No motion is
 authorized. The live room state is separate.
 Icons: Lucide, see [license](map-editor/LICENSE-icons.txt).
 
-Use `run-map.cmd` for the shared editor (Python in the checkout's .venv).
+Use the Center’s Map tab → Open editor for the shared editor (Python in the checkout's .venv).
 The direct HTML file remains standalone. Keep the launcher running while
 editing. Saving for agents explicitly publishes the grid, labels, doors and
 base, not the screenshot, to all local bridge clients. The original and
@@ -64,7 +100,7 @@ with a JSON object of the same write arguments. Both paths use the same store.
 
 ## Observation journal
 
-The local editor (`run-map.cmd`) shows a searchable journal and optional
+The local editor (the Center’s Map tab → Open editor) shows a searchable journal and optional
 numbered markers on the annotated map. The agent chooses what is worth
 recording. No frame polling or automatic image analysis is started.
 
@@ -96,7 +132,7 @@ database locally. No journal content is included in map exports.
 ## Virtual navigation (no device access)
 
 Install the extra with `python -m pip install -e ".[navigation]"`.
-Open the shared map's annotated view via `run-map.cmd` to watch or
+Open the shared map's annotated view via the Center’s Map tab → Open editor to watch or
 select a goal. The editor is optional: an agent can drive the simulation
 directly through MCP `virtual_navigation` or the CLI.
 
@@ -126,70 +162,16 @@ updates are generated. Simulation is never proof of traversability.
 
 The MCP Python SDK is pinned to `2.3.0`. That version uses `MCPServer` from `mcp.server` and defaults to the local `stdio` transport when `mcp.run()` is called. Pillow is used to validate Home Assistant camera images.
 
-## Install and exercise the simulator
+## Installation and optional synthetic data
 
 From this directory in PowerShell, install the requirements once:
 
 ```powershell
 python -m venv .venv
-& .\.venv\Scripts\python.exe -m pip install -e .
+& .\.venv\Scripts\python.exe -m pip install -e ".[mobile,navigation,lego]"
 ```
 
-On Windows, double-click `run-simulator.cmd` for an isolated offline
-demonstration. The launcher does not install dependencies. Alternatively, run:
-
-```powershell
-& .\.venv\Scripts\python.exe -m room_context_bridge.full_simulator
-```
-
-It converts a fictional Valetudo-format map and prints its text grid, two
-position updates, movement-frame descriptions and a separate periodic
-synthetic-frame description delivered to a fake recipient. The descriptions
-are deterministic SHA-256 fixtures of the respective previews, not natural
-language or actual model results. The fake recipient checks each movement
-description against the event, frame and preview. It
-uses temporary databases, makes no network requests and does not connect to a
-phone, model or chat. Map receipt times are fictional; frame receipt time is a
-separate local clock and its physical capture time and position are unknown.
-This command does not populate the ordinary bridge state. The earlier map-only
-demo remains available as `python -m room_context_bridge.simulator`. Run the
-full demo in its own process: it temporarily replaces process environment and
-bridge globals to isolate the fake source, model and recipient. On exit it
-requests both synthetic workers to stop and waits up to five seconds per worker;
-it also waits up to five seconds for an in-flight synthetic refresh. A stuck
-thread or failed temporary-directory cleanup is reported, not forcibly
-resolved; synthetic temporary files may remain.
-
-To additionally exercise JPEG preview delivery to the same in-process fake
-recipient, run `& .\.venv\Scripts\python.exe -m room_context_bridge.full_simulator --images`
-in PowerShell. The default remains text-only. The fake recipient
-checks each preview against its movement-event binding; image bytes and expired
-temporary resource links are not printed. Periodic descriptions refer to a
-separate frame and are not claimed to describe those movement images. Hashes
-are used only to check generated fixtures, not to anonymize photos.
-
-For a separate offline route, run
-`python -m room_context_bridge.full_simulator --events --images` in the
-activated environment. Look for three `[SYNTHETIC_CAMERA]` entries:
-`reasons=position`, `reasons=turn` and `reasons=stop`. After a move, the
-fictional heading changes by 10 degrees, then by another 5 at the same
-position. Only reaching 15 triggers the turn frame. The first explicit
-moving-to-stopped report triggers one more frame with no added delay.
-The map parser reads fictional robot angles. Motion reports are supplied
-separately. Absolute camera heading remains unknown.
-The periodic frame is separate. Omit `--images` for text-only delivery.
-
-The optional video experiments require the WebSocket dependency from
-`python -m pip install -e ".[codex-attach]"`. From the source checkout,
-`python -m experiments.stream_local_model_demo --run` uses one
-generated frame and a fake text recipient. It requires a trusted local server
-already serving `qwen3.5:2b` on `127.0.0.1:11434`. It can send one JPEG preview
-to that server and print its untrusted description. It does not install a model
-or verify server identity. Run it in its own process. This demo does not open
-a VDO.Ninja link. Connecting the experimental browser viewer to VDO.Ninja can
-involve external signaling or relays; do not use private camera data.
-
-The older persistent route below is a different simulator and **does** write
+The optional synthetic route below **does** write
 to the bridge's ordinary local database. Use it only with a separate data
 directory when real observations must be preserved.
 
@@ -221,7 +203,7 @@ only with explicitly supplied calibration and palette, as described below.
 
 ## Android IP Webcam to local Ollama
 
-On Windows, start `run-phone.cmd` from the installed checkout. Requires
+On Windows, start `run-center.cmd` and open Camera and Sound from the installed checkout. Requires
 Tkinter and Pillow. No vacuum, browser, MCP setup or Home Assistant is needed.
 Use [IP Webcam](https://play.google.com/store/apps/details?id=com.pas.webcam)
 on a trusted isolated network. Disable cloud streaming, use dedicated access
@@ -239,7 +221,8 @@ after each completed cycle and stops on failure. Stop also clears the preview;
 it cannot retract a previous request or turn off the phone server. The optional
 description uses the prepared JPEG and local Ollama at 127.0.0.1:11434 with
 `qwen3.5:4b` by default. You can select 2B instead; a successful phone
-capture remembers the selection. Treat captions as untrusted. Nothing is sent to a chat.
+capture remembers the selection. Treat captions as untrusted. Periodic
+observations go to the paired chat only with the scene feed enabled.
 For Android IP Camera use the full HTTPS address with port. This selects
 `/video/snapshot`; compare the certificate fingerprint on first use.
 Password saving is on by default. After a successful frame, Windows Credential
@@ -328,12 +311,7 @@ occurs while counting. Without it, text estimates show a question mark.
 
 ## Android chat companion (experimental)
 
-From a Windows checkout with the desktop Codex executable on PATH and
-an editable install (`python -m pip install -e ".[mobile]"`), run
-`run-mobile.cmd`. Choose the PC's trusted private LAN IPv4, then up to ten
-existing local chats by list number or one by UUID. Enter defaults to read
-only. Choose MCP for the separate agent inbox or SEND for direct Codex
-requests. OK starts the HTTPS listener.
+Use the Session tab in the Coordination Center. The Codex tab is read-only.
 Do not expose it on public networks or forward a router port.
 
 Open the displayed address on your own phone on the same network. The
@@ -342,14 +320,90 @@ fingerprint against the PC before entering a code; if you cannot verify
 the certificate, do not pair. The QR contains only the address. Enter the
 eight-digit code within five minutes (five attempts, one paired tab).
 The session is held in tab session storage. Restart the launcher to pair
-again. Ctrl+C shuts down the bridge. Do not share the console or codes.
+again. End the session to shut down the bridge. Do not share the console or codes.
 
 The PC reads stored chat text through Codex app-server. No conversation
 database is copied to this project. The display is a subset: five turns per
 page, at most 30 text items and 16,000 characters per item, not files,
 tool traces or all internal events. Use Android keyboard dictation for
-voice input; your keyboard provider determines where it is transcribed.
-The client does not collect audio or provide offline transcription.
+voice input only if you accept your keyboard provider's transcription policy.
+For local dictation use the microphone in the MCP tab instead.
+
+### Local reply playback
+
+Text messaging works without speech synthesis. One possible external engine
+is [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL-3.0-or-later).
+Neither the engine nor voice weights are bundled or licensed under this
+project's MIT license. The current playback adapter uses the Piper CLI.
+
+Candidate voices for separate installation (links to model cards):
+
+| Language | Voice | Model key | Dataset license reported by card |
+|---|---|---|---|
+| Russian | [Irina](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/ru/ru_RU/irina/medium/MODEL_CARD) | `ru_RU-irina-medium` (preferred if installed) | Unknown |
+| Russian | [Denis](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/ru/ru_RU/denis/medium/MODEL_CARD) | `ru_RU-denis-medium` | CC0 |
+| English | [LJ](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/ljspeech/medium/MODEL_CARD) | `en_US-ljspeech-medium` | Public domain |
+| English | [Bryce](https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_US/bryce/medium/MODEL_CARD) | `en_US-bryce-medium` | Public domain |
+
+These labels refer to recordings, not a license grant for the weights.
+Review [Piper's licensing notes](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/LICENSING.md)
+and the training history before choosing or redistributing a voice.
+
+Optional setup: install the standalone Piper CLI in the launcher's environment
+(`python -m pip install piper-tts==1.9.1`). The bridge invokes it as a
+separate local process, with text on stdin and WAV on stdout. No cloud
+synthesis or automatic voice downloads. Automatic playback is off by default.
+
+From the [voice catalog](https://huggingface.co/rhasspy/piper-voices/tree/58a8b9408e89ae616f72cdef2df05ebce43aa58d)
+install each chosen pair of `<key>.onnx` and `<key>.onnx.json` in
+`%LOCALAPPDATA%/RoomContextBridge/piper/<key>/` alongside its MODEL_CARD.
+In the paired MCP inbox, use the speaker in the top bar to preview and
+save a voice, volume and speed per chat. The agent receives a preferred reply_language,
+not an automatic translation. Tap a speaker on an agent message to play
+or stop it on this phone. Switching chats or starting dictation stops
+playback. The volume slider scales generated audio, not system volume.
+
+Each pairing starts in manual mode. For that session, the owner can allow
+short agent replies on the handheld phone or the saved HTTPS camera phone
+([Android IP Camera two-way audio](https://github.com/DigitallyRefined/android-ip-camera)).
+Keep the paired inbox open and visible. A new send_phone_message with
+speak=true requests playback for up to 500 characters. Queued speech expires
+after 45 seconds. The selected recipient is never replaced with a different
+speaker. Text remains available even if the browser blocks audio or delivery
+fails. No automatic replay. The mobile stop button cancels playback or
+stops sending more PCM; already buffered sound may still play.
+
+Automatic hearing skips samples overlapping estimated playback windows
+and a short tail. This is half-duplex suppression, not acoustic echo
+cancellation or voice interruption. Network delays, device buffering or
+separate manual microphone requests may still cause feedback.
+
+### Local voice input
+
+Install the optional dependencies with `python -m pip install -e ".[mobile,voice]"`.
+Place model.bin, config.json, tokenizer.json and vocabulary.txt for each
+installed model under `%LOCALAPPDATA%/RoomContextBridge/` and restart the launcher:
+
+- [Whisper Medium](https://huggingface.co/Systran/faster-whisper-medium/tree/08e178d48790749d25932bbc082711ddcfdfbc4f) in `whisper-medium`: preferred CUDA worker, int8/float16.
+- [Whisper Small](https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120) in `whisper-small`: CPU fallback, int8.
+
+The worker uses CUDA libraries from the local Ollama cuda_v12 directory
+when present, without starting Ollama. Medium loads on first use and stays
+warm until launcher shutdown or worker failure. If unavailable, failed or
+timed out (50 seconds), the same audio goes to Small when installed.
+Following a GPU error with Small available, the next GPU attempt is on
+the first recording after 60 seconds. Silence does not trigger a retry.
+No automatic model downloads. The microphone appears only for paired MCP
+sessions with local weights and the speech package installed.
+
+Tap the microphone to record up to 60 seconds, then stop to transcribe.
+The browser converts audio to 16 kHz mono PCM and posts it over the paired
+HTTPS connection. Russian recognition runs on the PC. The phone shows
+the model and device used for each transcription.
+If microphone access fails, select a short browser-decodable recording
+instead (up to 8 MiB). No audio archive is created. Cancelling during
+recognition discards the result but cannot retract audio already received
+by the PC. Review the draft and send it explicitly to share text with the agent.
 
 ### Agent inbox (MCP)
 
@@ -362,6 +416,22 @@ Messages persist across launches in
 This is not encrypted storage. The UUID routes messages, not an access
 boundary between local agents running as the same Windows account.
 
+### Coordination: current activity
+
+For an active MCP chat, `coordination_state(chat_id, history_limit=0)` returns
+the current intent and unread count without consuming messages. Request up
+to 20 recent changes explicitly. `set_coordination_goal(chat_id, goal,
+expected_revision, reason=None)` stores the agent's wording locally in the
+same SQLite file. Use the revision in the returned intent, initially zero.
+An empty goal clears it. An unchanged goal creates no record; a stale edit
+cannot replace a newer goal. The optional reason belongs to the change,
+not to individual messages. There is no automatic conversation summary.
+
+The paired phone shows the current goal only. MCP inbox, wait and wake
+responses include the last saved intent for that UUID, even after re-pairing.
+It is a reminder, not a Codex task, permission or instruction to resume
+movement. Disconnecting suspends access without deleting history.
+
 Reload the room_context MCP server after updating. With the selected UUID,
 use `wait_for_phone_message(chat_id, timeout_seconds=30)` for up to 45 seconds
 per call, or `read_phone_messages(chat_id)` to check the queue. Both fetch
@@ -369,25 +439,113 @@ up to five incoming texts and mark them received by the tool, not understood
 or answered. Use `after_id` for recovery. Reply with
 `send_phone_message(chat_id, text, message_key)`; use a new key for each
 new message. The waiting indicator refers to an active wait, not a daemon.
-Queued texts do not wake Codex. Messages returned to an agent become part
+An optional trusted synchronous Stop hook (`room_context_bridge.phone_stop`,
+timeout 1860 seconds) can continue an existing turn only for the UUID
+specified both as its argument and in the local phone-wake.txt file beside
+the inbox. Enable waiting on the paired phone before the turn ends.
+Each Stop waits for up to 30 minutes, even with the screen off. New unread
+phone posts, tracked virtual route endings, opted-in scene changes and
+recognized calls of the configured wake word can trigger continuation.
+Uncheck the box or stop the server to end waiting; closing the tab alone
+does not disarm it. After timeout, re-arm and start a turn from the PC.
+Queued texts cannot restart a finished turn. Messages returned to an agent become part
 of its model context. Closing the listener disables access (allow about
 30 seconds after a crash); it does not erase the inbox.
 
-Write mode uses `codex app-server --stdio` with `thread/resume` (read-only
-shell, no approvals) and `turn/start`. It rechecks the thread and latest turn
-before posting, then waits for the matching completion. This is a separate process,
-not a live attachment to the desktop UI. It uses the PC's Codex account,
-may consume credits and can access enabled tools. The shell sandbox does
-not prevent MCP side effects such as real camera access. Use only on idle
-chats; do not write to the same chat from desktop and phone simultaneously.
-An idle Desktop window can still own the thread for writing. When Codex
-rejects resume with an active writer, the phone cannot send into that
-thread. The bridge never takes over the writer or retries automatically.
-The latest-turn check is not an exclusive cross-process lock. An accepted
-request is not proof of completion; reconcile uncertain results on the PC
-before resending. Desktop refresh, provider compatibility and phone delivery
-must be verified for each installation. No automatic retries or new chat
-fallback. See [Codex app-server](https://learn.chatgpt.com/docs/app-server).
+### Coordination events
+
+During an active MCP pairing, pass the selected UUID as `chat_id` to
+`virtual_navigation`, `describe_phone_view`, `phone_view_with_thumbnail`
+or `listen_phone_audio` to include their results in a single local stream.
+Without that argument these tools retain their standalone behavior.
+No new camera, audio or movement permissions are granted by queue access.
+Only the selected channel gets the event, not all paired chats. The map
+and virtual marker remain shared. Sensor results are untrusted observations,
+not commands or proof of the physical position of the virtual marker.
+
+`read_coordination_events(chat_id)` returns the current intent, virtual
+state, arming flag, up to five events and a batch token. Event times are
+Unix seconds at publication; route endpoints are detected when polled,
+not necessarily at arrival time. Confirm only processed events with
+`acknowledge_coordination_events(chat_id, batch)`. New arrivals wait for
+another batch. Retrying before confirmation returns outstanding events;
+legacy phone readers independently consume their messages. The route
+notification supplies a wake_id to retrieve its event without waiting
+behind routine observations. Notification is not acknowledgement.
+
+Closing or replacing a pairing discards its queue and route subscription.
+Unread phone messages are restored on pairing; goals persist independently.
+The SQLite event payloads can contain transcripts and captions, not audio or images;
+it retains pending events and up to 100 recently acknowledged entries per
+chat until cleanup. Sensor and route publication is best effort if storage
+fails or pairing changes during a call. Never repeat a capture to repair a
+missing event. Self-authored replies, goal edits and sensor results do not wake
+the agent unless a feed below is explicitly enabled.
+
+### Optional automatic hearing and active-turn hints
+
+On the paired wake chat, arm waiting. In the PC viewer enable «Микрофон MCP»
+and then «Автослух» with everyone present informed and consenting. This
+separate foreground session samples the saved HTTPS phone microphone for
+six seconds at a time with gaps during recognition. It ends within the
+existing 30-minute microphone grant, and never starts from an MCP call.
+Watch the viewer indicator or the mobile inbox. Uncheck automatic hearing,
+press Stop, close the viewer, disarm waiting, or use the mobile stop button.
+Closing the browser tab alone is not a stop. A running CPU inference may
+finish after cancellation, but its result is discarded.
+
+Local Whisper transcripts (not audio) enter the selected chat's SQLite
+queue. Ordinary speech does not wake the agent. A separate word (default
+«Агент», customizable in `%LOCALAPPDATA%/RoomContextBridge/wake-word.txt`
+as one word of 2–32 letters)
+can trigger a notice at most once in 30 seconds; recognition can miss or
+misidentify it. This is not speaker identification or authorization.
+Disabling clears automatic speech events, not already delivered context.
+There is no audio playback or automatic execution of spoken commands.
+
+The same scoped phone_stop command can also be registered for PostToolUse
+(5 second timeout) and Interrupt (3 seconds). Review each in Codex before
+use. While waiting is armed, PostToolUse emits a fixed additionalContext
+hint only for new wake-eligible events, at most once per 10 seconds. It
+does not pass through transcripts, tool results or messages and does not
+acknowledge delivery. Stop remains a fallback for unprocessed events.
+
+### One-shot capture from the paired phone
+
+Enable agent snapshots in Camera and Sound. After pairing, enable «Снимай»
+in Settings for this session. A tap requests one fresh frame from the
+configured camera, independently of periodic capture. The first receipt
+means the PC has received and decoded it, not that the model has replied.
+The phone inbox gets the timestamp and untrusted model caption (or an
+unavailable marker). An optional preview is kept independently of the
+four-frame archive for up to 30 minutes, eight previews or session end.
+It requires the separate thumbnail grant. Original image storage follows
+the camera viewer's archive preference. No automatic retries.
+
+### Periodic scene feed
+
+In the paired MCP inbox of the configured wake chat, enable «Автокадры агенту».
+This does not turn on the camera. Run periodic HTTPS snapshots in the PC phone
+viewer with agent access allowed. Enable local Qwen descriptions if wanted.
+The phone shows PC receipt time and the next scheduled request, not exposure
+time. Keep «Ожидание в Codex» enabled for Stop notifications. Other chats,
+manual snapshots and offline comparisons do not publish to this feed.
+
+The first frame per run establishes a baseline without waking Codex. Compare
+64x48 RGB samples to the last significant scene: mean absolute channel change
+of 18/255 or more, or at least 6% of pixels with grayscale difference above
+35/255. These are heuristics, not object recognition. Lighting or camera motion
+can trigger them. Similar frames update freshness only; Qwen still runs if
+selected in the viewer. Unannounced, unclaimed changes are coalesced; scene
+wakes are separated by at least 30 seconds. The hook cannot revive a finished turn.
+
+The feed stores captions and, if separately allowed, up to eight 512px
+previews in the local phone SQLite database, even if the viewer's original
+archive is off. Preview access expires after 30 minutes or session expiry.
+Use get_phone_thumbnail with the exact scene frame_id. Disabling the feed
+clears queued scene events and previews, not material already delivered.
+Closing the browser tab alone does not stop the feed. Stop the viewer to
+stop new frames; end the mobile session to disconnect.
 
 ## Connect the agent profile
 
@@ -924,18 +1082,6 @@ operator's responsibility, and SQLite deletion is not guaranteed physical
 erasure. Do not use this experiment for real camera data before a separate
 privacy, permissions and transport review.
 
-For synthetic integration work only, an explicit `VideoFrameArchive` can be
-passed to the experimental `ViewerPage(archive=...)`; its default remains no
-archive and the command-line page does not enable storage. An accepted frame is
-archived before its preview response; the page distinguishes saved from
-unsaved previews. A disconnect or failure during that
-operation can leave a stored frame even if the caller did not receive a
-successful response; inspect the archive rather than blindly retrying. The
-viewer HTTP path does not expose original-image resources or bind events.
-The local session checks protect against ordinary cross-origin browser calls,
-not against another process on the same host spoofing headers and obtaining a
-session. Do not connect real camera data to this experimental page.
-
 An MCP process can explicitly open an existing video archive at startup using
 `--video-archive PATH` with `ROOM_CONTEXT_VIDEO_SOURCE=enabled`. It never
 creates the archive, starts a camera or enables the viewer. The operator must
@@ -1138,25 +1284,6 @@ anonymization. JPEG decoding uses Pillow's draft mode for the resizing pass,
 but validation first performs a full decode; memory use is not bounded by the
 output dimensions. The helper is not yet connected to a physical phone.
 The separate Home Assistant map-image limit remains 5 MiB.
-To run a fully isolated six-observation route without configuring a source or
-using the normal state database:
-
-```powershell
-& .\.venv\Scripts\python.exe -B -m room_context_bridge.synthetic_camera_demo
-```
-
-Add `--phone` to use the simulated phone frame source in the same isolated demo:
-
-```powershell
-& .\.venv\Scripts\python.exe -B -m room_context_bridge.synthetic_camera_demo --phone
-```
-
-This prints synthetic hook contexts; it does not connect to a model or prove
-delivery to an open chat.
-
-The demo creates a temporary database and removes it when finished; all frames
-are generated images. It reports the synthetic contexts, not actual delivery to
-a model or chat.
 
 The project is MIT-licensed; installed npm dependencies carry their own licenses.
 The lockfile overrides miIO's unused CLI `yargs` dependency to a newer version;

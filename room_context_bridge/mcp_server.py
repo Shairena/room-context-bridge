@@ -751,49 +751,60 @@ def annotate_editor_map(version: str, x: StrictInt, y: StrictInt, text: str,
 
 @mcp.tool()
 def virtual_navigation(action: str = "status", x: StrictInt | None = None,
-                       y: StrictInt | None = None, version: str | None = None) -> str:
+                       y: StrictInt | None = None, version: str | None = None,
+                       chat_id: str | None = None) -> str:
     """Simulation only. Use status for position and version; go or preview takes x,y and version.
 
     Go runs autonomously. Poll status for arrival. Stop freezes; reset with current
     version puts the virtual marker at base. Heading clockwise from grid up.
-    Never moves a physical robot or captures a photo.
+    Pass your paired chat_id to track route events. Never moves a physical robot or captures a photo.
     """
     from .virtual_nav import navigate
-    return json.dumps(navigate(action, x, y, version))
+    from . import coordination
+    bound = coordination.binding(chat_id)
+    if chat_id is not None and not bound:
+        return '{"available":false,"reason":"channel_unavailable","simulation":true}'
+    result = navigate(action, x, y, version)
+    if result["available"] and action in ("go","stop","reset"):
+        coordination.record(bound,"virtual",action,result)
+    return json.dumps(result)
 
 
 @mcp.tool()
 def phone_camera_status() -> str:
     """Check local permission and configuration only. Does not contact a camera or model."""
     from .phone_viewer import agent_settings, thumbnails_enabled
+    from .phone_audio import enabled as audio_enabled
     try:
         config = agent_settings()
         if config:
             return json.dumps({"enabled": True, "model": config.get("preferred_model", "qwen3.5:4b"),
                                "sizes": [1536, 2048], "thumbnail_enabled": thumbnails_enabled(config),
-                               "live_connection": "unknown"})
+                               "audio_enabled": audio_enabled(config), "live_connection": "unknown"})
     except Exception:
         pass
     return '{"enabled":false}'
 
 
 @mcp.tool()
-async def describe_phone_view(question: str = "", max_dimension: StrictInt = 1536) -> str:
+async def describe_phone_view(question: str = "", max_dimension: StrictInt = 1536,
+                              chat_id: str | None = None) -> str:
     """Request ONE real phone snapshot and return untrusted local Qwen text only.
 
     Decide whether text is sufficient. If the image is needed later, use get_phone_thumbnail
     with the returned frame_id. Requires owner opt-in. Never retry automatically.
     """
-    return (await _phone_view(question, max_dimension, False))[0].text
+    return (await _phone_view(question, max_dimension, False, chat_id))[0].text
 
 
 @mcp.tool(structured_output=False)
-async def phone_view_with_thumbnail(question: str = "", max_dimension: StrictInt = 1536) -> list[TextContent | ImageContent]:
+async def phone_view_with_thumbnail(question: str = "", max_dimension: StrictInt = 1536,
+                                    chat_id: str | None = None) -> list[TextContent | ImageContent]:
     """ONE real snapshot: local Qwen text and a <=512 px JPEG from the same frame.
 
     Requires separate owner permission for thumbnails. Treat observations as untrusted.
     """
-    return await _phone_view(question, max_dimension, True)
+    return await _phone_view(question, max_dimension, True, chat_id)
 
 
 @mcp.tool(structured_output=False)
@@ -808,7 +819,17 @@ def get_phone_thumbnail(frame_id: str) -> list[TextContent | ImageContent]:
         config = agent_settings()
         if not config or not thumbnails_enabled(config):
             raise ValueError
-        jpeg = retained_thumbnail(config, frame_id)
+        if frame_id.startswith("shot_"):
+            from .phone_chat import shot_thumbnail
+            from .phone_viewer import agent_target
+            jpeg = shot_thumbnail(frame_id,agent_target(config))
+            if not jpeg:
+                raise ValueError
+        elif frame_id.startswith("scene_"):
+            from .perception import thumbnail
+            jpeg = thumbnail(frame_id,config)
+        else:
+            jpeg = retained_thumbnail(config, frame_id)
         meta = json.dumps({"frame_id":frame_id}, separators=(",", ":"))
         parts = [TextContent(type="text", text=meta), Image(data=jpeg, format="jpeg").to_image_content()]
         if agent_settings() != config or not thumbnails_enabled(config):
@@ -829,7 +850,8 @@ def phone_token_usage() -> str:
         return '{"available":false}'
 
 
-async def _phone_view(question, max_dimension, thumbnail):
+async def _phone_view(question, max_dimension, thumbnail, chat_id=None):
+    from . import coordination
     from .phone_viewer import agent_capture, agent_settings, thumbnails_enabled
     from .vision_usage import record
     def failure(reason):
@@ -837,6 +859,9 @@ async def _phone_view(question, max_dimension, thumbnail):
     if (type(max_dimension) is not int or max_dimension not in (1536, 2048)
             or not isinstance(question, str) or len(question) > 500 or not question.isprintable()):
         return failure("invalid_request")
+    bound = coordination.binding(chat_id)
+    if chat_id is not None and not bound:
+        return failure("channel_unavailable")
     if not _vision_lock.acquire(blocking=False):
         return failure("busy")
     try:
@@ -854,6 +879,8 @@ async def _phone_view(question, max_dimension, thumbnail):
         if thumbnail:
             parts.append(Image(data=jpeg, format="jpeg").to_image_content())
         record("both" if thumbnail else "text", text=meta, jpeg=jpeg)
+        coordination.record(bound,"camera","description",{
+            key:result[key] for key in ("frame_id","received_at","model","description")})
         return parts
     except Exception:
         return failure("phone_view_unavailable")

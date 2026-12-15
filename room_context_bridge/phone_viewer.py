@@ -23,6 +23,7 @@ from .vision_key_store import require_store
 
 SIZES = (512, 768, 1024, 1536, 2048)
 MODELS = ("qwen3.5:2b", "qwen3.5:4b")
+HISTORY_LIMIT = 10 * 1024 * 1024
 
 
 async def captions(data, jpeg, size, degrees, detailed, compare, selected, prompt=None):
@@ -102,16 +103,19 @@ async def phone_certificate(host):
             writer.close()
 
 
+def phone_tls(certificate):
+    if not certificate:
+        raise ValueError("certificate_required")
+    verify = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    verify.check_hostname = False
+    verify.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    verify.load_verify_locations(cadata=certificate)
+    return verify
+
+
 async def snapshot(address, username, password, certificate=None):
     url = phone_url(address)
-    verify = True
-    if url.startswith("https://"):
-        if not certificate:
-            raise ValueError("certificate_required")
-        verify = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        verify.check_hostname = False
-        verify.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
-        verify.load_verify_locations(cadata=certificate)
+    verify = phone_tls(certificate) if url.startswith("https://") else True
     auth = httpx2.BasicAuth(username, password) if username else None
     async with asyncio.timeout(12), httpx2.AsyncClient(
         trust_env=False, follow_redirects=False, timeout=6, auth=auth, verify=verify
@@ -258,7 +262,7 @@ def retained_thumbnail(config, frame_id):
     return jpeg
 
 
-async def agent_capture(config, size, question, *, thumbnail=False):
+async def fetch_agent_frame(config):
     host = config["address"]
     cert = await phone_certificate(host)
     if hashlib.sha256(cert).hexdigest() != config["fingerprint"] or agent_settings() != config:
@@ -267,6 +271,11 @@ async def agent_capture(config, size, question, *, thumbnail=False):
     data = await snapshot(host, config["login"], password, cert)
     if agent_settings() != config:
         raise ValueError
+    return data
+
+
+async def agent_capture(config, size, question, *, thumbnail=False):
+    data = await fetch_agent_frame(config)
     archive = phone_archive(Path(os.environ["LOCALAPPDATA"]) / "RoomContextBridge")
     frame_id, jpeg = archive.add_received_with_preview(data, "image/jpeg", max_dimension=size,
                                                        rotation=int(config.get("rotation", "0°")[:-1]))
@@ -303,16 +312,13 @@ async def agent_capture(config, size, question, *, thumbnail=False):
     return result
 
 
-def main():
+def build_viewer(root, parent, loop, *, coordinator=None):
     import tkinter as tk
     from tkinter import messagebox, ttk
     from tkinter.scrolledtext import ScrolledText
     from PIL import Image, ImageTk
 
-    root = tk.Tk()
-    root.title("Room Context · Телефон · HTTPS")
-    root.minsize(580, 560)
-    panel = ttk.Frame(root, padding=16)
+    panel = ttk.Frame(parent, padding=16)
     panel.pack(fill="both", expand=True)
     panel.columnconfigure(1, weight=1)
     panel.rowconfigure(8, weight=1)
@@ -321,6 +327,21 @@ def main():
     permission = folder / "phone-agents.enabled"
     thumbnail_permission = folder / "phone-thumbnails.enabled"
     thumbnails = tk.BooleanVar(value=thumbnail_permission.exists())
+    from . import hearing, phone_audio, phone_chat
+    microphone = tk.BooleanVar(value=False)
+    automatic = tk.BooleanVar(value=False)
+    audio_status = tk.StringVar(value="Автослух выключен")
+    listener = None
+
+    def stop_listener():
+        if listener and not listener.done():
+            listener.cancel()
+        automatic.set(False)
+
+    def revoke_audio():
+        stop_listener()
+        phone_audio.permission_path().unlink(missing_ok=True)
+        microphone.set(False)
 
     def revoke_thumbnails():
         thumbnail_permission.unlink(missing_ok=True)
@@ -358,6 +379,7 @@ def main():
         try:
             if not remember.get() and saved.get("has_password"):
                 permission.unlink(missing_ok=True)
+                revoke_audio()
                 revoke_thumbnails()
                 agents.set(False)
                 _phone_password(saved["address"], saved["login"], saved.get("fingerprint"), forget=True)
@@ -459,6 +481,7 @@ def main():
         try:
             if not agents.get():
                 permission.unlink(missing_ok=True)
+                revoke_audio()
                 revoke_thumbnails()
                 status.set("Новые запросы агентов запрещены")
                 return
@@ -474,6 +497,7 @@ def main():
                     default="no", parent=root):
                 agents.set(False)
                 return
+            revoke_audio()
             revoke_thumbnails()
             permission.write_text(target, encoding="ascii")
             status.set("Агентам разрешены снимки с текстовым ответом")
@@ -513,6 +537,81 @@ def main():
 
     ttk.Checkbutton(panel, text="Разрешить агентам миниатюры 512 пикс.", variable=thumbnails,
                     command=toggle_thumbnails).grid(row=11, columnspan=2, sticky="w")
+    def toggle_audio():
+        try:
+            if not microphone.get():
+                revoke_audio()
+                status.set("Микрофон для агентов отключён")
+                return
+            config = agent_settings()
+            if not config or config != saved or address.get().strip().rstrip("/") != saved["address"] or login.get()!=saved["login"]:
+                raise ValueError
+            if messagebox.askyesno("Микрофон телефона",
+                    "Разрешить агентам MCP на 30 минут запрашивать фрагменты до 10 секунд? "
+                    "Расшифровка может попасть в чат. Действует и при закрытом окне. "
+                    "Аудио на ПК не сохраняется.",default="no",parent=root):
+                phone_audio.grant(config)
+                status.set("Микрофон доступен по запросу 30 минут")
+        except Exception:
+            status.set("Проверьте сохранённое подключение и разрешение на снимки")
+        microphone.set(phone_audio.enabled(saved))
+
+    def refresh_audio():
+        microphone.set(phone_audio.enabled(saved))
+        root.after(3000,refresh_audio)
+
+    ttk.Checkbutton(panel,text="Микрофон MCP · 30 мин",variable=microphone,
+                    command=toggle_audio).grid(row=11,column=1,sticky="e")
+    refresh_audio()
+
+    def listener_done(completed):
+        nonlocal listener
+        if listener is completed:
+            listener = None
+            automatic.set(False)
+            if task is None:
+                stop.configure(state="disabled")
+            audio_status.set("Автослух остановлен" if completed.cancelled() or not completed.exception()
+                             else "Автослух остановлен · проверьте соединение и разрешения")
+
+    def toggle_listener():
+        nonlocal listener
+        if not automatic.get():
+            stop_listener()
+            return
+        if listener:
+            automatic.set(False)
+            return
+        try:
+            config = agent_settings()
+            if (not config or not phone_audio.enabled(config) or config != saved
+                    or config["address"] != address.get().strip().rstrip("/") or config["login"] != login.get()):
+                raise ValueError
+            tid = phone_chat.wake_target()
+            if coordinator is not None:
+                from .coordination import binding
+                if not tid or not coordinator() or coordinator()!=binding(tid):
+                    raise ValueError
+            if not tid or not messagebox.askyesno("Автослух · "+tid[:8],
+                    "Слушать телефон с камерой фрагментами до 30 минут? Распознанная речь окружающих "
+                    "будет доступна агенту через локальную очередь и может попасть во внешний чат. "
+                    f"Слово «{hearing.wake_word()}» может вызвать ответ. Включайте только с согласия присутствующих.",
+                    default="no",parent=root):
+                automatic.set(False)
+                return
+            binding = hearing.start(config,tid)
+            audio_status.set("Включаю микрофон камеры…")
+            listener = loop.create_task(hearing.listen(binding,config,audio_status.set))
+            listener.add_done_callback(listener_done)
+            stop.configure(state="normal")
+        except Exception:
+            automatic.set(False)
+            audio_status.set("Нужны микрофон MCP, Whisper и ожидание в подключённом чате")
+
+    hearing_row = ttk.Frame(panel)
+    hearing_row.grid(row=13,columnspan=2,sticky="w")
+    ttk.Checkbutton(hearing_row,text="Автослух",variable=automatic,command=toggle_listener).pack(side="left")
+    ttk.Label(hearing_row,textvariable=audio_status,wraplength=415).pack(side="left",padx=10)
     def open_folder(name):
         try:
             path = folder / name
@@ -566,7 +665,6 @@ def main():
     copy_button = ttk.Button(history_row, text="Копировать всё", command=copy_caption, state="disabled")
     copy_button.pack(side="left", padx=8)
 
-    loop = asyncio.new_event_loop()
     task = None
 
     def clear():
@@ -579,6 +677,8 @@ def main():
 
     async def session(repeat, host, user, secret, delay, use_model, retain, compare, high=False):
         nonlocal saved
+        from . import perception
+        scene = perception.Scene()
         archive = None
         stage = "Не удалось записать настройки"
         try:
@@ -620,6 +720,9 @@ def main():
                     raise ValueError
             while True:
                 clear()
+                bound = perception.binding(host,user,fingerprint) if repeat and not compare and fingerprint else None
+                if bound and coordinator is not None and bound[:2]!=coordinator():
+                    bound = None
                 stage = "Не удалось получить JPEG. Проверьте сервер, сертификат и разрешение снимка."
                 status.set("Получаю кадр…")
                 if offline:
@@ -665,6 +768,7 @@ def main():
                     if permission.exists() and (not keep or not fingerprint or
                                                  permission.read_text(encoding="ascii") != agent_target(saved)):
                         permission.unlink()
+                        revoke_audio()
                         revoke_thumbnails()
                         agents.set(False)
                     settings.write_text(json.dumps(saved), encoding="utf-8")
@@ -675,6 +779,12 @@ def main():
                     info = f"Из архива · {received:%d.%m %H:%M:%S}"
                 info += warning
                 status.set(info)
+                try:
+                    scene.begin(bound,jpeg,received.timestamp(),frame_id if archive else None,use_model)
+                except Exception:
+                    scene.frame = None
+                    info += " · Не удалось передать кадр в Центр"
+                text = model = None
                 if use_model:
                     stage = info + " · Нет описания. Проверьте Ollama и модель."
                     status.set(info + " · Qwen описывает кадр…")
@@ -695,10 +805,16 @@ def main():
                         if log_text.get() and text:
                             try:
                                 mode = "подробно" if detailed.get() else "кратко"
-                                with history.open("a", encoding="utf-8") as file:
-                                    file.write(f"\n{received.isoformat(timespec='milliseconds')} | "
-                                               f"{mode} | {degrees}° | {result}\n")
-                                logged += 1
+                                line = (f"\n{received.isoformat(timespec='milliseconds')} | "
+                                        f"{mode} | {degrees}° | {result}\n").encode("utf-8")
+                                with history.open("ab") as file:
+                                    if file.tell()+len(line) > HISTORY_LIMIT:
+                                        warning = " · Журнал заполнен (10 МиБ), запись отключена"
+                                        info += warning
+                                        log_text.set(False)
+                                    else:
+                                        file.write(line)
+                                        logged += 1
                             except OSError:
                                 warning = " · Ошибка записи журнала"
                                 info += warning
@@ -712,12 +828,27 @@ def main():
                 if not repeat:
                     status.set(info)
                     return
+                try:
+                    scene.finish(jpeg,delay,text,model)
+                except Exception:
+                    info += " · Ошибка очереди наблюдений"
                 status.set(info + f" · Следующий запрос через {delay} с")
                 await asyncio.sleep(delay)
         except PermissionError:
             status.set("Доступ запрещён. Проверьте логин, пароль и разрешения.")
         except Exception:
             status.set(stage)
+            if scene.frame:
+                try:
+                    scene.finish(jpeg,delay,failed=True)
+                except Exception:
+                    status.set(stage+" · Ошибка очереди наблюдений")
+        finally:
+            if scene.bound:
+                try:
+                    scene.stopped()
+                except perception.chat.ERRORS:
+                    pass
 
     def finished(completed):
         nonlocal task
@@ -725,7 +856,7 @@ def main():
             task = None
             for widget in controls:
                 widget.configure(state="readonly" if widget in (angle, size_box, model_box) else "normal")
-            stop.configure(state="disabled")
+            stop.configure(state="normal" if listener else "disabled")
 
     def start(repeat, compare=False, high=False):
         nonlocal task
@@ -773,6 +904,7 @@ def main():
         task.add_done_callback(finished)
 
     def halt():
+        stop_listener()
         if task and not task.done():
             task.cancel()
         clear()
@@ -794,21 +926,16 @@ def main():
     stop = ttk.Button(buttons, text="Стоп", command=halt, state="disabled")
     stop.pack(side="left")
 
-    def tick():
-        loop.call_soon(loop.stop)
-        loop.run_forever()
-        root.after(20, tick)
-
-    def close():
+    async def shutdown():
         halt()
-        if task:
-            loop.run_until_complete(asyncio.wait([task]))
-        root.destroy()
+        pending = [job for job in (task,listener) if job]
+        if pending:
+            await asyncio.wait(pending)
 
-    root.protocol("WM_DELETE_WINDOW", close)
-    tick()
-    root.mainloop()
-    loop.close()
+    def activity():
+        return (task is not None,listener is not None)
+
+    return halt,shutdown,activity
 
 
 if __name__ == "__main__":
@@ -843,4 +970,4 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8")
         print(result)
     else:
-        main()
+        parser.print_help()
