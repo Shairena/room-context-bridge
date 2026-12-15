@@ -75,8 +75,23 @@ class Dictation:
     def __init__(self):
         self.worker = None
         self.retry_after = 0
+        self.idle_seconds = 300
+        self.timer = None
+
+    def cancel_timer(self):
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+
+    def expire(self,proc):
+        self.timer = None
+        if proc is self.worker and proc.returncode is None:
+            self.worker = None
+            proc.stdin.close()
+            asyncio.create_task(proc.wait())
 
     async def close(self):
+        self.cancel_timer()
         proc, self.worker = self.worker, None
         if proc is not None:
             proc.stdin.close()
@@ -108,7 +123,10 @@ class Dictation:
         if installed("medium") and time.monotonic() >= self.retry_after:
             try:
                 async with asyncio.timeout(50):
-                    return {"text": await self._medium(data), "engine": "medium_gpu"}
+                    self.cancel_timer()
+                    text = await self._medium(data)
+                    self.timer = asyncio.get_running_loop().call_later(self.idle_seconds,self.expire,self.worker)
+                    return {"text":text,"engine":"medium_gpu"}
             except asyncio.CancelledError:
                 await self.close()
                 raise

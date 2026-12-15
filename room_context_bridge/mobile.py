@@ -123,6 +123,7 @@ class Companion:
         self.attempts = 0
         self.expires = time.monotonic()+300
         self.session = None
+        self.on_pair = None
         self.dictation = None
         self.speech = voice.Dictation()
         self.playback = asyncio.Lock()
@@ -352,6 +353,8 @@ class Companion:
                     raise web.HTTPConflict() from None
                 self.session = secrets.token_urlsafe(32)
                 self.expires = time.monotonic()+8*3600
+                if self.on_pair:
+                    self.on_pair()
                 return web.json_response({"session":self.session})
             if not self.authenticated(req):
                 raise web.HTTPUnauthorized()

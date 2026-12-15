@@ -26,7 +26,7 @@ MODELS = ("qwen3.5:2b", "qwen3.5:4b")
 HISTORY_LIMIT = 10 * 1024 * 1024
 
 
-async def captions(data, jpeg, size, degrees, detailed, compare, selected, prompt=None):
+async def captions(data, jpeg, size, degrees, detailed, compare, selected, prompt=None, focus=""):
     from PIL import Image
 
     seen = set()
@@ -44,7 +44,7 @@ async def captions(data, jpeg, size, degrees, detailed, compare, selected, promp
         error = None
         try:
             text = await describe_jpeg("http://127.0.0.1:11434/v1", model, sample,
-                                       no_think=True, room_detail=detailed, phone=True, prompt=prompt)
+                                       no_think=True, room_detail=detailed, phone=True, prompt=prompt,focus=focus)
         except ValueError as exc:
             if str(exc) == "local_vision_response_incomplete":
                 error = "Модель не завершила ответ"
@@ -595,7 +595,7 @@ def build_viewer(root, parent, loop, *, coordinator=None):
             if not tid or not messagebox.askyesno("Автослух · "+tid[:8],
                     "Слушать телефон с камерой фрагментами до 30 минут? Распознанная речь окружающих "
                     "будет доступна агенту через локальную очередь и может попасть во внешний чат. "
-                    f"Слово «{hearing.wake_word()}» может вызвать ответ. Включайте только с согласия присутствующих.",
+                    f"Слово «{hearing.wake_word(tid)}» может вызвать ответ. Включайте только с согласия присутствующих.",
                     default="no",parent=root):
                 automatic.set(False)
                 return
@@ -675,7 +675,7 @@ def build_viewer(root, parent, loop, *, coordinator=None):
         caption.configure(state="disabled")
         copy_button.configure(state="disabled")
 
-    async def session(repeat, host, user, secret, delay, use_model, retain, compare, high=False):
+    async def session(repeat, host, user, secret, delay, use_model, retain, compare, high=False, pinned=None):
         nonlocal saved
         from . import perception
         scene = perception.Scene()
@@ -710,7 +710,7 @@ def build_viewer(root, parent, loop, *, coordinator=None):
                     raise ValueError
             first = True
             degrees = int(rotation.get()[:-1])
-            size = 2048 if high else int(resolution.get())
+            base_size = 2048 if high else int(resolution.get())
             warning = ""
             if retain:
                 stage = "Не удалось открыть архив телефона"
@@ -723,6 +723,19 @@ def build_viewer(root, parent, loop, *, coordinator=None):
                 bound = perception.binding(host,user,fingerprint) if repeat and not compare and fingerprint else None
                 if bound and coordinator is not None and bound[:2]!=coordinator():
                     bound = None
+                if pinned and (not bound or bound[:3]!=pinned):
+                    status.set("Автосъёмка профиля остановлена")
+                    return
+                size,wait,detail,focus = base_size,delay,detailed.get(),""
+                if bound:
+                    from .profiles import for_frame
+                    choice = for_frame(bound)
+                    size = choice["pixels"] or min(size,choice["max_pixels"])
+                    wait = choice["seconds"] or max(delay,choice["min_interval"])
+                    if choice["detailed"] is not None:
+                        detail = choice["detailed"]
+                    if choice["subject"]:
+                        focus = choice["subject"]
                 stage = "Не удалось получить JPEG. Проверьте сервер, сертификат и разрешение снимка."
                 status.set("Получаю кадр…")
                 if offline:
@@ -749,7 +762,7 @@ def build_viewer(root, parent, loop, *, coordinator=None):
                     image.thumbnail((520, 200 if compare else 340))
                     preview.image = ImageTk.PhotoImage(image)
                 preview.configure(image=preview.image)
-                if first and not offline:
+                if first and not offline and not pinned:
                     first = False
                     keep = remember.get() and bool(user)
                     if keep and not reuse:
@@ -790,7 +803,7 @@ def build_viewer(root, parent, loop, *, coordinator=None):
                     status.set(info + " · Qwen описывает кадр…")
                     logged = 0
                     async for model, (width, height), elapsed, text, error in captions(
-                            data, jpeg, size, degrees, detailed.get(), compare, selected.get(), room_prompt(saved)):
+                            data, jpeg, size, degrees, detail, compare, selected.get(), room_prompt(saved),focus):
                         result = f"{model} · {width}×{height} · {elapsed:.2f} с · {text or error}"
                         caption.configure(state="normal")
                         caption.insert("end", result + "\n\n")
@@ -802,9 +815,9 @@ def build_viewer(root, parent, loop, *, coordinator=None):
                                 PhoneArchive(database).sync_files(append_id=original.frame_id, note=result)
                             else:
                                 archive.sync_files(append_id=frame_id, note=result)
-                        if log_text.get() and text:
+                        if not pinned and log_text.get() and text:
                             try:
-                                mode = "подробно" if detailed.get() else "кратко"
+                                mode = "подробно" if detail else "кратко"
                                 line = (f"\n{received.isoformat(timespec='milliseconds')} | "
                                         f"{mode} | {degrees}° | {result}\n").encode("utf-8")
                                 with history.open("ab") as file:
@@ -829,11 +842,11 @@ def build_viewer(root, parent, loop, *, coordinator=None):
                     status.set(info)
                     return
                 try:
-                    scene.finish(jpeg,delay,text,model)
+                    scene.finish(jpeg,wait,text,model)
                 except Exception:
                     info += " · Ошибка очереди наблюдений"
-                status.set(info + f" · Следующий запрос через {delay} с")
-                await asyncio.sleep(delay)
+                status.set(info + f" · Следующий запрос через {wait} с")
+                await asyncio.sleep(wait)
         except PermissionError:
             status.set("Доступ запрещён. Проверьте логин, пароль и разрешения.")
         except Exception:
@@ -858,7 +871,7 @@ def build_viewer(root, parent, loop, *, coordinator=None):
                 widget.configure(state="readonly" if widget in (angle, size_box, model_box) else "normal")
             stop.configure(state="normal" if listener else "disabled")
 
-    def start(repeat, compare=False, high=False):
+    def start(repeat, compare=False, high=False, pinned=None):
         nonlocal task
         if task is not None:
             return
@@ -886,7 +899,10 @@ def build_viewer(root, parent, loop, *, coordinator=None):
             return
         transport = ("HTTPS · Android IP Camera" if host.startswith("https://") else
                      "HTTP без шифрования: кадры и данные входа видны в сети.")
-        if not messagebox.askokcancel("Подключиться к телефону?",
+        if pinned and (not reuse or agent_target(saved)!=pinned[0]):
+            status.set("Для автозапуска нужна сохранённая камера с разрешением.")
+            return
+        if not pinned and not messagebox.askokcancel("Подключиться к телефону?",
                 f"{host}\n{transport}\n"
                 + (f"Один кадр, до {len(SIZES)} запросов к локальной Qwen: {', '.join(map(str, SIZES))} пикс.\n"
                    if compare else ("Уменьшенные кадры получит локальная Ollama.\n" if analyze.get() else ""))
@@ -899,9 +915,11 @@ def build_viewer(root, parent, loop, *, coordinator=None):
         for widget in controls:
             widget.configure(state="disabled")
         stop.configure(state="normal")
-        task = loop.create_task(session(repeat, host, login.get(), password.get(), delay, compare or analyze.get(),
-                                        save.get(), compare, high))
+        task = loop.create_task(session(repeat, host, login.get(), password.get(), delay,
+                                        bool(pinned) or compare or analyze.get(),
+                                        not pinned and save.get(), compare, high, pinned[1] if pinned else None))
         task.add_done_callback(finished)
+        return True
 
     def halt():
         stop_listener()
@@ -935,7 +953,7 @@ def build_viewer(root, parent, loop, *, coordinator=None):
     def activity():
         return (task is not None,listener is not None)
 
-    return halt,shutdown,activity
+    return halt,shutdown,activity,lambda target,binding:start(True,pinned=(target,binding))
 
 
 if __name__ == "__main__":

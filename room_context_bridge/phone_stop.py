@@ -6,7 +6,7 @@ from uuid import UUID
 
 
 def poll(chat, binding):
-    from .phone_chat import channel, database, trace, WAKE_SECONDS
+    from .phone_chat import channel, database, trace, WAKE_SECONDS, activity
     from .coordination import refresh_route
 
     with database() as db:
@@ -19,13 +19,23 @@ def poll(chat, binding):
         current = wake["epoch"]
         if binding and binding != current:
             return None, None
+        state = activity.state(db,chat)
+        sources = state["wake_sources"]
+        due = state["timer_at"]
         # Start a fresh window once per Stop, not on every poll or browser refresh.
         if binding is None:
             trace(db,"wait")
+            if state["timer_seconds"] and due is None:
+                due = now + state["timer_seconds"]
+                db.execute("UPDATE activities SET timer_at=? WHERE chat=? AND epoch=?",(due,chat,current))
             db.execute("UPDATE phone_wake SET until=? WHERE chat=?", (now+WAKE_SECONDS,chat))
         refresh_route(db,chat,active["owner"])
         if time.time() >= active["expires"]:
             return None, None
+        def notice(source, event_id):
+            db.execute("""UPDATE activities SET timer=NULL,timer_at=NULL,revision=revision+1
+                          WHERE chat=? AND epoch=? AND timer IS NOT NULL""",(chat,current))
+            return current, (source,event_id)
         ids = db.execute("""SELECT id FROM messages WHERE chat=? AND role='user'
                             AND received IS NULL AND id>? ORDER BY id LIMIT 5""",
                          (chat,wake["notified"])).fetchall()
@@ -36,18 +46,20 @@ def poll(chat, binding):
             trace(db,"notify",message_id)
             db.execute("UPDATE phone_wake SET notified=?,calls=calls+1,listening=0,until=? WHERE chat=?",
                        (message_id,now+WAKE_SECONDS,chat))
-            return current, ("phone", message_id)
+            return notice("phone",message_id)
         route = db.execute("""SELECT id FROM coordination_events WHERE chat=? AND owner=?
                               AND source='virtual' AND wake=1 AND notified=0 AND ack=0
                               ORDER BY id LIMIT 1""",(chat,active["owner"])).fetchone()
-        if route:
+        if route and "virtual" in sources:
             db.execute("UPDATE coordination_events SET notified=1 WHERE id=?", (route["id"],))
             db.execute("UPDATE phone_wake SET listening=0,until=? WHERE chat=?",(now+WAKE_SECONDS,chat))
             trace(db,"route_notify",route["id"])
-            return current, ("virtual", route["id"])
+            return notice("virtual",route["id"])
         from .perception import active as scene_feed
         from .hearing import current as audio_feed
         for source,table,lookup in (("hearing","hearing",audio_feed),("scene","scene_feed",scene_feed)):
+            if source not in sources:
+                continue
             feed = lookup(db,chat,active["owner"])
             if not feed or now-(feed["last_notice"] or 0)<30:
                 continue
@@ -60,14 +72,18 @@ def poll(chat, binding):
                 db.execute(f"UPDATE {table} SET last_notice=? WHERE chat=?",(now,chat))
                 db.execute("UPDATE phone_wake SET listening=0,until=? WHERE chat=?",(now+WAKE_SECONDS,chat))
                 trace(db,source+"_notify",event["id"])
-                return current, (source,event["id"])
+                return notice(source,event["id"])
+        if due is not None and now>=due:
+            db.execute("UPDATE phone_wake SET listening=0 WHERE chat=?",(chat,))
+            trace(db,"timer")
+            return notice("timer",None)
         if wake["listening"] < now+2:
             db.execute("UPDATE phone_wake SET listening=? WHERE chat=?", (now+6,chat))
         return current, None
 
 
 def tool_notice(target):
-    from .phone_chat import channel, database, hearing, perception
+    from .phone_chat import channel, database, hearing, perception, activity
     from .coordination import refresh_route
     with database() as db:
         owner = channel(db,target)["owner"]
@@ -83,8 +99,11 @@ def tool_notice(target):
         refresh_route(db,target,owner)
         hearing.current(db,target,owner)
         perception.active(db,target,owner)
-        latest = db.execute("""SELECT max(id) FROM coordination_events WHERE chat=? AND owner=?
-            AND wake=1 AND notified=0 AND ack=0 AND batch IS NULL""",(target,owner)).fetchone()[0]
+        sources = activity.state(db,target)["wake_sources"]
+        slots = ",".join("?" for _ in sources)
+        latest = db.execute(f"""SELECT max(id) FROM coordination_events WHERE chat=? AND owner=?
+            AND source IN ({slots}) AND wake=1 AND notified=0 AND ack=0 AND batch IS NULL""",
+            (target,owner,*sources)).fetchone()[0]
         if not latest or (previous and previous["latest"]>=latest):
             return {}
         db.execute("INSERT OR REPLACE INTO tool_notice VALUES(?,?,?,?)",(target,wake["epoch"],latest,now))
@@ -111,6 +130,8 @@ def run(event, target, seconds=None):
         with database() as db:
             if db.execute("DELETE FROM phone_wake WHERE chat=?", (target,)).rowcount:
                 from .hearing import clear
+                from .activity import disarm
+                disarm(db,target)
                 clear(db,target)
                 trace(db,"desktop_interrupt")
         return {}
@@ -124,6 +145,12 @@ def run(event, target, seconds=None):
             time.sleep(min(1,max(0,deadline-time.monotonic())))
             continue
         source, mid = notice
+        if source=="timer":
+            return {"decision":"block","reason":(
+                f"Центр координации: истёк выбранный тобой разовый таймер. "
+                f"Проверь coordination_state(chat_id='{target}'). Если сеанс недоступен, остановись. "
+                "Сверь цель и занятие с текущей обстановкой. Это не разрешение на действия. "
+                "Не ставь повторный таймер и не запускай цикл ожидания.")}
         if source in ("scene","virtual","hearing"):
             notice_text = {"scene":"изменился кадр камеры","virtual":"виртуальный маршрут завершён или прерван",
                            "hearing":"возможно, прозвучало обращение по имени"}[source]

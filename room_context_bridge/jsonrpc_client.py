@@ -27,6 +27,7 @@ class JsonRpcClient:
         self._next_id = 0
         self._usable = True
         self._initialized = False
+        self.on_notification = None
 
     async def initialize(self, client_info: dict) -> dict:
         return await self._execute("initialize", {"clientInfo": client_info}, initialize=True)
@@ -52,6 +53,8 @@ class JsonRpcClient:
                         if "method" in message:
                             if "id" in message:
                                 raise RpcProtocolError("unsupported_server_request")
+                            if self.on_notification:
+                                self.on_notification(message)
                             continue
                         if (type(message.get("id")) is not int or message["id"] != request_id
                                 or (("result" in message) == ("error" in message))
@@ -74,6 +77,15 @@ class JsonRpcClient:
         except (Exception, asyncio.CancelledError):
             self._usable = False
             raise
+
+    async def notifications_until(self,done):
+        async with self._lock:
+            while not done():
+                message = await self._read()
+                if "id" in message or "method" not in message:
+                    self._usable = False
+                    raise RpcProtocolError("unexpected_message")
+                self.on_notification(message)
 
     async def _write(self, message: dict) -> None:
         data = json.dumps(message, ensure_ascii=True, separators=(",", ":")).encode("utf-8")

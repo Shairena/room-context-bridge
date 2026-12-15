@@ -11,6 +11,8 @@ from . import coordination
 from . import perception
 from . import hearing
 from . import reply_voice
+from . import activity
+from . import profiles
 
 WAKE_SECONDS = 30 * 60
 
@@ -62,6 +64,8 @@ def database(create=False):
             perception.install(db)
             hearing.install(db)
             reply_voice.install(db)
+            activity.install(db)
+            profiles.install(db)
             db.execute("""CREATE TABLE IF NOT EXISTS tool_notice(
                 chat TEXT PRIMARY KEY, epoch TEXT NOT NULL, latest INTEGER NOT NULL, at REAL NOT NULL)""")
             # An already paired launcher can predate the coordination tools.
@@ -92,6 +96,8 @@ def enable(chats, owner, *, exclusive=False):
                                      AND received IS NULL ORDER BY id""",(chat,)):
                 coordination.emit(db,chat,owner,"phone","message",{},mid=row["id"],at=row["sent"])
             db.execute("DELETE FROM phone_wake WHERE chat=?", (chat,))
+            activity.begin(db,chat,owner)
+            db.execute("DELETE FROM session_limits WHERE chat=?",(chat,))
             db.execute("INSERT OR REPLACE INTO channels(chat,owner,expires) VALUES(?,?,?)",
                        (chat, owner, time.time()+30))
 
@@ -103,6 +109,8 @@ def renew(owner, seconds=30):
             db.execute("DELETE FROM scene_preview WHERE expires<=?",(time.time(),))
             db.execute("UPDATE channels SET expires=? WHERE owner=?", (time.time()+seconds, owner))
         else:
+            db.execute("DELETE FROM observation_choices WHERE owner=?", (owner,))
+            db.execute("DELETE FROM session_limits WHERE owner=?", (owner,))
             db.execute("DELETE FROM speech_queue WHERE owner=?", (owner,))
             db.execute("DELETE FROM hearing WHERE owner=?", (owner,))
             db.execute("DELETE FROM scene_feed WHERE owner=?", (owner,))
@@ -119,13 +127,21 @@ def channel(db, chat, owner=None):
     row = db.execute("SELECT * FROM channels WHERE chat=? AND expires>?", (chat,time.time())).fetchone()
     if not row or (owner is not None and row["owner"] != owner):
         raise LookupError
+    lifecycle = db.execute("SELECT finished FROM activities WHERE chat=? AND owner=?",
+                           (chat,row["owner"])).fetchone()
+    if not lifecycle:
+        activity.begin(db,chat,row["owner"])
+    elif lifecycle["finished"]:
+        raise LookupError
     return row
 
 
 def _intent(db, chat):
     row = db.execute("""SELECT revision,at,goal,reason FROM coordination_goals
                         WHERE chat=? ORDER BY revision DESC LIMIT 1""",(chat,)).fetchone()
-    return dict(row) if row else {"revision":0,"at":None,"goal":None,"reason":None}
+    result = dict(row) if row else {"revision":0,"at":None,"goal":None,"reason":None}
+    result["activity"] = activity.state(db,chat)
+    return result
 
 
 def coordination_state(chat_id: str, history_limit: int = 0) -> dict:
@@ -218,13 +234,18 @@ def shot_thumbnail(frame, target):
         return row[0] if row else None
 
 
-def phone_page(chat, owner, post=None, *, arm=None, scenes=None, mute=False, speaker=None, playback=None):
+def phone_page(chat, owner, post=None, *, arm=None, scenes=None, mute=False, speaker=None, playback=None,
+               expected_camera=None):
     with database() as db:
         active = channel(db,chat,owner)
         now = time.time()
         if scenes is not None and chat != wake_target():
             raise PermissionError
         scene = perception.status(db,chat,owner,scenes)
+        if scenes and expected_camera is not None:
+            feed = perception.active(db,chat,owner)
+            if not feed or feed["target"]!=expected_camera:
+                raise PermissionError
         if speaker is not None:
             reply_voice.select(db,chat,speaker,owner,**(playback or {}))
         if mute or arm is not None:
@@ -233,6 +254,7 @@ def phone_page(chat, owner, post=None, *, arm=None, scenes=None, mute=False, spe
         if arm is not None:
             if type(arm) is not bool or chat != wake_target():
                 raise ValueError
+            activity.disarm(db,chat)
             trace(db,"arm" if arm else "phone_stop")
             db.execute("DELETE FROM phone_wake WHERE chat=?", (chat,))
             if arm:
@@ -248,12 +270,14 @@ def phone_page(chat, owner, post=None, *, arm=None, scenes=None, mute=False, spe
             append(db,chat,"user",post["text"],post["nonce"])
         rows = db.execute("""SELECT id,role,text,sent,received FROM messages
                              WHERE chat=? ORDER BY id DESC LIMIT 50""", (chat,)).fetchall()
+        intent = _intent(db,chat)
         return {"messages":[dict(r) for r in reversed(rows)], "waiting":active["waiting"]>now,
                 "hearing":mic["phase"] if mic else None,
                 "speaker":reply_voice.preference(db,chat),
                 "playback":reply_voice.settings(db,chat,owner),
                 "speak_next":reply_voice.next_reply(db,chat,owner),
-                "goal":_intent(db,chat)["goal"], "scene":scene,
+                "goal":intent["goal"], "scene":scene,
+                "activity":activity.MODES[intent["activity"]["mode"]],
                 "armed":bool(wake), "listening":bool(wake and wake["listening"]>now)}
 
 

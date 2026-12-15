@@ -9,7 +9,13 @@ import time
 from . import phone_chat as chat, voice
 
 
-def wake_word():
+def wake_word(tid=None,db=None):
+    if tid and db is None:
+        with chat.database() as conn:
+            row = conn.execute("SELECT word FROM session_limits WHERE chat=?",(tid,)).fetchone()
+            return row[0] if row else wake_word()
+    if tid and db.execute("SELECT 1 FROM center_profiles WHERE chat=?",(tid,)).fetchone():
+        return chat.profiles.load(db,tid)["wake_word"]
     path = Path(os.environ["LOCALAPPDATA"])/"RoomContextBridge"/"wake-word.txt"
     try:
         word = path.read_text(encoding="utf-8-sig").strip()
@@ -91,7 +97,8 @@ def update(binding,phase,observation=None):
             if chat.reply_voice.overlaps(db,observation["started_at"]):
                 return True
             from .coordination import emit
-            addressed = bool(re.search(r"\b"+re.escape(wake_word())+r"\b", observation["text"], re.I))
+            preset = db.execute("SELECT word FROM session_limits WHERE chat=? AND owner=?",(tid,owner)).fetchone()
+            addressed = bool(re.search(r"\b"+re.escape(preset[0] if preset else wake_word())+r"\b", observation["text"], re.I))
             emit(db,tid,owner,"hearing","addressed" if addressed else "speech",
                  observation,wake=addressed)
         return True
@@ -100,6 +107,10 @@ def update(binding,phase,observation=None):
 async def listen(binding,config,display):
     from . import phone_audio
     speech = voice.Dictation()
+    with chat.database() as db:
+        row = db.execute("SELECT idle FROM session_limits WHERE chat=? AND owner=?",binding[:2]).fetchone()
+        if row:
+            speech.idle_seconds = row[0]*60
     previous, seen = "", 0
     phase = "starting"
 
@@ -119,6 +130,14 @@ async def listen(binding,config,display):
                 await asyncio.sleep(.5)
                 continue
             phase = "listening"
+            with chat.database() as db:
+                pending = db.execute("""SELECT count(*) FROM coordination_events
+                    WHERE chat=? AND owner=? AND source='hearing' AND ack=0""",binding[:2]).fetchone()[0]
+            if pending>=256:
+                phase = "backlog"
+                display("Автослух на паузе · 256 непрочитанных событий")
+                await asyncio.sleep(3)
+                continue
             if not update(binding,phase):
                 return
             display("Микрофон камеры включён")

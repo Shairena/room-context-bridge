@@ -178,6 +178,7 @@ function drawMail(page,force){
     $("intent").open=false;
   }
   $("intent").hidden=!page.goal;
+  $("activity").textContent=page.activity||"";
   const box=$("mail"),bottom=box.scrollHeight-box.scrollTop-box.clientHeight<60;
   const revision=page.messages.map(m=>m.id+":"+m.received).join(",");
   if(box.dataset.revision!==revision){
@@ -278,6 +279,7 @@ function setMode(useMail){
   $("hearing").hidden=true;
   $("scenePanel").hidden=true;
   $("intent").hidden=true;
+  $("activity").textContent="";
   $("goal").textContent="";
   $("wakeLabel").hidden=!mail||current!==wakeChat;
   $("wake").checked=false;

@@ -27,6 +27,7 @@ def target():
 
 
 def clear(db, tid):
+    db.execute("DELETE FROM observation_choices WHERE chat=?", (tid,))
     db.execute("DELETE FROM scene_feed WHERE chat=?", (tid,))
     db.execute("DELETE FROM scene_preview WHERE chat=?", (tid,))
     db.execute("DELETE FROM coordination_events WHERE chat=? AND source='scene'", (tid,))

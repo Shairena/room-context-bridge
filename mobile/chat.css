@@ -64,3 +64,4 @@ textarea{resize:none}
 #shutter{display:flex;align-items:center;gap:12px;padding:8px 16px}
 #shoot{display:flex;align-items:center;justify-content:center;gap:8px;background:#096856;color:white;min-height:52px;min-width:122px}
 #shotStatus{line-height:1.35;color:#18493f}
+#activity:not(:empty){display:block;padding:2px 16px 6px;color:#096856;font-weight:600}

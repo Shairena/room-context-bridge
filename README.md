@@ -10,6 +10,30 @@ procedure below applies. Only one active pairing per chat is allowed.
 The Center uses MCP messaging. Wake, automatic hearing
 and scene delivery remain limited to the configured hook UUID.
 
+Select the chat on **Сеанс**, then use **Профиль** to save local defaults
+for its UUID. Changes apply at the next launch, not to the connected phone.
+Switch by ending the session and picking another saved chat. Profiles are
+in the local phone SQLite file, not a security boundary or an MCP allowlist.
+The phone still requires pairing. Automatic microphone sampling still needs
+explicit consent. A changed camera identity requires a new profile grant.
+
+Optional first turn: after pairing the Center attempts one App Server
+resume for the hook chat in a read-only sandbox, with approvals disabled.
+It sends only a fixed coordination prompt, never phone text. This can spend
+tokens and use configured tools. A busy Desktop writer or incompatible
+server can prevent startup; use the copy button in the selected chat only
+when no turn was sent. An uncertain submission is never retried. The Stop
+hook cannot start a turn on its own. Ending the pairing closes the Center's
+own server, not Desktop. It does not undo actions already taken.
+
+Optional camera startup uses the previously authorized HTTPS camera with
+local Qwen, without adding originals to the archive or appending the caption
+file. Descriptions and permitted thumbnails still enter the local event
+queue and may reach Codex. Ollama must already be running with the model
+installed. Loading is on demand; shared model eviction is left to Ollama.
+Automatic hearing pauses at 256 unacknowledged speech events. This is not
+a disk quota for message history, goals or the observation journal.
+
 The PC session shows the current goal, recent decisions and phone messages.
 Inspecting the Events tab does not acknowledge the agent's queue. The
 Camera and Sound tab embeds the existing viewer. Use Settings for wake,
@@ -363,7 +387,7 @@ not an automatic translation. Tap a speaker on an agent message to play
 or stop it on this phone. Switching chats or starting dictation stops
 playback. The volume slider scales generated audio, not system volume.
 
-Each pairing starts in manual mode. For that session, the owner can allow
+Without a saved playback override, pairing starts in manual mode. The owner can allow
 short agent replies on the handheld phone or the saved HTTPS camera phone
 ([Android IP Camera two-way audio](https://github.com/DigitallyRefined/android-ip-camera)).
 Keep the paired inbox open and visible. A new send_phone_message with
@@ -389,7 +413,7 @@ installed model under `%LOCALAPPDATA%/RoomContextBridge/` and restart the launch
 
 The worker uses CUDA libraries from the local Ollama cuda_v12 directory
 when present, without starting Ollama. Medium loads on first use and stays
-warm until launcher shutdown or worker failure. If unavailable, failed or
+warm for five idle minutes by default (profile: 1/5/15/30). If unavailable, failed or
 timed out (50 seconds), the same audio goes to Small when installed.
 Following a GPU error with Small available, the next GPU attempt is on
 the first recording after 60 seconds. Silence does not trigger a retry.
@@ -427,7 +451,7 @@ An empty goal clears it. An unchanged goal creates no record; a stale edit
 cannot replace a newer goal. The optional reason belongs to the change,
 not to individual messages. There is no automatic conversation summary.
 
-The paired phone shows the current goal only. MCP inbox, wait and wake
+The paired phone shows the current goal and activity mode. MCP inbox, wait and wake
 responses include the last saved intent for that UUID, even after re-pairing.
 It is a reminder, not a Codex task, permission or instruction to resume
 movement. Disconnecting suspends access without deleting history.
@@ -451,6 +475,35 @@ does not disarm it. After timeout, re-arm and start a turn from the PC.
 Queued texts cannot restart a finished turn. Messages returned to an agent become part
 of its model context. Closing the listener disables access (allow about
 30 seconds after a crash); it does not erase the inbox.
+
+### Agent-directed activity
+
+These are local session controls, not Codex goals. Read `coordination_state`
+or a packet's `intent.activity`. Pass its session and revision to each
+mutation as `session` and `expected_revision`; use the returned revision
+for the next change. The goal has its own independent revision.
+
+- `set_activity`: explore, observe or task with optional detail and reason.
+  Pause or wait keeps one activity to resume. Resume restores only the mode
+  and step, never a motor command. Idle clears that slot without erasing the
+  goal. Messaging alone does not change activity.
+- `leave_note`: replace a single optional PC-visible handoff note. Empty
+  clears it. Notes persist by chat; nothing is automatically summarized.
+- `set_wake_conditions`: choose virtual, scene and/or hearing; phone stays
+  enabled. Requires waiting already armed by the user. Does not grant sensor
+  access. After choosing the activity, optionally request a one-shot timer
+  (10–1740 seconds from the next Stop). Another wake or activity change
+  cancels the timer. Unselected events remain in the queue.
+- `set_observation`: adjust seconds, pixels, detail and an optional subject
+  for subsequent automatic frames within the operator limits. This does
+  not start a camera, interrupt a current sleep or guarantee detection.
+- `finish_session`: request the Center's normal shutdown of this pairing,
+  not the Desktop app. The Center observes the request on its next refresh.
+  A subsequent pairing has a new session, no timer and no automatic resume.
+
+The PC shows the current step, note, suspended activity and wake selection.
+The phone sees the mode and goal only. The session value protects against
+stale edits, not against other local clients with the same account.
 
 ### Coordination events
 

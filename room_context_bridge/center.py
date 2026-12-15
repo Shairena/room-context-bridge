@@ -21,6 +21,8 @@ from PIL import Image, ImageTk
 from . import mobile, phone_chat, phone_viewer, shared_plan, virtual_nav, observations, coordination, reply_voice
 from .map_editor import Handler
 from .lego import HubPanel
+from . import profiles, startup, hearing
+from .profile_panel import ProfilePanel
 
 
 def display(widget, text):
@@ -54,6 +56,8 @@ class Center:
         self.tid = self.version = None
         self.closing = False
         self.ended = False
+        self.agent_finished = False
+        self.first_turn = None
         root.title("Room Context · Центр координации")
         root.geometry(f"{min(1000,root.winfo_screenwidth()-40)}x{min(870,root.winfo_screenheight()-90)}")
         root.minsize(840,600)
@@ -80,6 +84,9 @@ class Center:
         self.settings = panel(tabs,"Настройки")
         self.build_home(home)
         self.build_settings()
+        self.profile_tab = panel(tabs,"Профиль")
+        self.profile = ProfilePanel(self,self.profile_tab)
+        self.saved_chats()
         self.build_camera(camera)
         self.event_text = logbox(self.events)
         self.event_text.pack(fill="both",expand=True)
@@ -119,7 +126,25 @@ class Center:
         self.details.grid(row=4,columnspan=3,pady=4)
         self.summary = logbox(home)
         self.summary.grid(row=5,columnspan=3,sticky="nsew",pady=(10,0))
-        display(self.summary,"Камера и микрофон не запускаются автоматически.")
+        display(self.summary,"Разрешения на следующий сеанс доступны во вкладке «Профиль».")
+        self.copy = ttk.Button(home,text="Скопировать стартовую фразу",command=self.copy_prompt)
+        self.copy.grid(row=6,columnspan=3,pady=4)
+        self.copy.grid_remove()
+
+    def saved_chats(self):
+        try:
+            with phone_chat.database(create=True) as db:
+                for tid,label in db.execute("SELECT chat,label FROM center_profiles ORDER BY saved DESC"):
+                    self.options[f"{label.split(' · ')[0]} · {tid}" if label!=tid else tid] = tid
+            self.chat.configure(values=list(self.options))
+        except phone_chat.ERRORS:
+            self.state.configure(text="Не удалось загрузить список профилей")
+
+    def copy_prompt(self):
+        if self.connected() and self.tid==phone_chat.wake_target():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(startup.prompt(self.tid))
+            self.copy.grid_remove()
 
     def build_camera(self, tab):
         view = tk.Canvas(tab,highlightthickness=0)
@@ -131,7 +156,7 @@ class Center:
         window = view.create_window(0,0,anchor="nw",window=inner)
         view.bind("<Configure>",lambda e:view.itemconfigure(window,width=e.width))
         inner.bind("<Configure>",lambda e:view.configure(scrollregion=view.bbox("all")))
-        self.halt,self.shutdown,self.activity = phone_viewer.build_viewer(
+        self.halt,self.shutdown,self.activity,self.autoview = phone_viewer.build_viewer(
             self.root,inner,self.loop,coordinator=self.connected)
 
     def connected(self):
@@ -237,6 +262,7 @@ class Center:
                 async with mobile.codex() as rpc:
                     data = await mobile.request(rpc,"thread/list",limit=50,archived=False)
                 self.options = {f"{t.get('name') or 'Чат'} · {t['id']}":t["id"] for t in data["data"]}
+                self.saved_chats()
                 self.chat.configure(values=list(self.options))
                 self.state.configure(text="Выберите чат из списка или введите UUID")
             except Exception:
@@ -259,13 +285,35 @@ class Center:
         except ValueError:
             self.state.configure(text="Проверьте IP компьютера и UUID чата")
             return
+        try:
+            with phone_chat.database(create=True) as db:
+                prefs = profiles.load(db,tid)
+                prefs["wake_word"] = hearing.wake_word(tid,db)
+        except phone_chat.ERRORS:
+            self.state.configure(text="Не удалось прочитать профиль")
+            return
+        if tid!=phone_chat.wake_target():
+            prefs.update(wait=False,scenes=False,vision=False,auto_start=False)
+        enabled = [box.cget("text") for key,box in self.profile.controls.items() if prefs[key]]
+        enabled.extend(k for k,v in self.outputs.items() if v==prefs["output"]!="text")
         if not messagebox.askokcancel("Подключить телефон?",
                 f"Открыть HTTPS в домашней сети на {address}?\nЧат: {choice}\n"
-                "Режим MCP: история для чтения и отдельная переписка. Только для личного телефона.",
+                "Режим MCP: история для чтения и отдельная переписка. Только для личного телефона.\n"
+                + "\n".join(enabled),
                 parent=self.root):
             return
+        self.prefs = prefs
+        try:
+            self.folder.mkdir(parents=True,exist_ok=True)
+            preset = json.loads(self.preset.read_text(encoding="utf-8-sig")) if self.preset.exists() else {}
+            if isinstance(preset,dict):
+                preset.update(address=address,chat_id=tid)
+                self.preset.write_text(json.dumps(preset),encoding="utf-8")
+        except (OSError,ValueError):
+            self.state.configure(text="Не удалось сохранить выбор чата")
         self.tid = tid
         self.ended = False
+        self.agent_finished = False
         for widget in (self.launch,self.list_btn,self.chat,self.address):
             widget.configure(state="disabled")
         self.state.configure(text="Проверяю чат…")
@@ -276,7 +324,64 @@ class Center:
         async with mobile.codex() as rpc:
             chats = await mobile.single_chat(rpc,tid)
         self.service = mobile.Companion(chats)
+        self.service.on_pair = self.paired
         await mobile.serve(address,self.service,self.ready,on_end=self.end_activity)
+
+    def paired(self):
+        service,tid,p = self.service,self.tid,self.prefs
+        owner = service.owner
+        self.hide_code()
+        self.settings_ready(True)
+        warnings = []
+
+        def report(text,manual=False):
+            if self.service is service and not self.ended:
+                self.state.configure(text=" · ".join([service.chats[tid][0],"Телефон подключён",*warnings,text]))
+                if manual:
+                    self.copy.grid()
+        try:
+            with phone_chat.database() as db:
+                phone_chat.channel(db,tid,owner)
+                db.execute("INSERT OR REPLACE INTO session_limits VALUES(?,?,?,?,?,?)",
+                           (tid,owner,p["min_interval"],p["max_pixels"],p["wake_word"],p["keep_minutes"]))
+            service.speech.idle_seconds = 60*p["keep_minutes"]
+            if p["wait"]:
+                phone_chat.phone_page(tid,owner,arm=True)
+            target = p["target"]
+            if target and phone_chat.perception.target()!=target:
+                warnings.append("Камера недоступна или изменилась")
+                target = None
+            if target and p["shots"]:
+                service.allow_shots(target)
+            if target and p["scenes"]:
+                phone_chat.phone_page(tid,owner,scenes=True,expected_camera=target)
+                if p["vision"]:
+                    with phone_chat.database() as db:
+                        feed = phone_chat.perception.active(db,tid,owner)
+                        epoch = feed["epoch"] if feed and feed["target"]==target else None
+                    if not epoch or not self.autoview(target,(tid,owner,epoch)):
+                        warnings.append("Автосъёмка не запущена. См. «Камера и звук»")
+            if p["output"]=="phone" or (p["output"]=="redmi" and target):
+                try:
+                    with phone_chat.database() as db:
+                        phone_chat.channel(db,tid,owner)
+                        sound = reply_voice.settings(db,tid,owner)
+                        sound["output"] = p["output"]
+                        reply_voice.select(db,tid,reply_voice.preference(db,tid),owner,**sound)
+                        if p["output"]=="redmi" and db.execute(
+                                "SELECT target FROM speech_settings WHERE chat=?",(tid,)).fetchone()[0]!=target:
+                            raise ValueError
+                except phone_chat.ERRORS:
+                    warnings.append("Автоозвучка недоступна")
+            self.configure()
+            if p["auto_start"]:
+                epoch = startup.armed(tid,owner)
+                report("Запрашиваю первый ход…")
+                self.first_turn = self.loop.create_task(startup.start(tid,owner,service.chats[tid][1],epoch,report))
+            else:
+                report("Ожидание включено" if p["wait"] else "Готово",p["wait"])
+        except (TypeError,*phone_chat.ERRORS):
+            report("Профиль применён не полностью. Проверьте настройки.")
 
     def ready(self,service,fingerprint):
         self.code.image = ImageTk.PhotoImage(qrcode.make(service.origin,box_size=6,border=4).get_image())
@@ -294,8 +399,10 @@ class Center:
         self.hide_code()
         self.settings_ready(False)
         self.service = self.server = None
-        self.state.configure(text="Сеанс завершён" if job.cancelled() or not job.exception()
-                             else "Не удалось запустить или завершить сеанс. Проверьте чат и подключение.")
+        outcome = "Агент завершил сеанс" if self.agent_finished else "Сеанс завершён"
+        if not job.cancelled() and job.exception():
+            outcome = "Не удалось запустить или завершить сеанс. Проверьте чат и подключение."
+        self.state.configure(text=outcome)
         self.address.configure(state="readonly")
         for widget in (self.launch,self.list_btn,self.chat):
             widget.configure(state="normal")
@@ -306,13 +413,13 @@ class Center:
         service = self.service
         if not self.connected():
             return
-        if self.code.image:
-            self.hide_code()
-            self.settings_ready(True)
-            self.configure()
-            self.state.configure(text=f"{service.chats[self.tid][0]}   ·   Телефон подключён")
         self.shots.set(bool(service.shot_target))
         with phone_chat.database() as db:
+            if db.execute("SELECT 1 FROM activities WHERE chat=? AND owner=? AND finished=1",
+                          (self.tid,service.owner)).fetchone():
+                self.agent_finished = True
+                self.root.after_idle(lambda: self.stop() if self.service is service else None)
+                return
             phone_chat.channel(db,self.tid,service.owner)
             goal = phone_chat._intent(db,self.tid)
             wake = db.execute("SELECT * FROM phone_wake WHERE chat=? AND owner=? AND until>?",
@@ -330,8 +437,25 @@ class Center:
                                   (self.tid,)).fetchall()
         waiting = "Ожидание выключено" if not wake else (
             "Codex ждёт события" if wake["listening"]>time.time() else "Ожидание разрешено")
-        lines = [waiting+f"   ·   В очереди: {count}", "", "Цель агента",goal["goal"] or "Не задана",
-                 "","Переписка с телефона"]
+        activity = goal["activity"]
+        modes = phone_chat.activity.MODES
+        lines = [waiting+f"   ·   В очереди: {count}", "",
+                 "Занятие: "+modes[activity["mode"]],"Цель: "+(goal["goal"] or "Не задана")]
+        if activity["detail"]:
+            lines.append("Сейчас: "+activity["detail"])
+        if activity["interrupted"]:
+            previous = activity["interrupted"]
+            lines.append("На паузе: "+modes[previous["mode"]]+" · "+(previous["detail"] or ""))
+        if activity["note"]:
+            lines.append("Заметка: "+activity["note"])
+        if activity["wake_sources"]:
+            labels = {"phone":"телефон","virtual":"маршрут","hearing":"обращение","scene":"смена сцены"}
+            lines.append("Позвать: "+", ".join(labels[k] for k in activity["wake_sources"]))
+        if activity["timer_at"]:
+            lines.append("Разовый таймер: "+time.strftime("%H:%M:%S",time.localtime(activity["timer_at"])))
+        elif activity["timer_seconds"]:
+            lines.append(f"Разовый таймер после ответа: {activity['timer_seconds']} с")
+        lines.extend(["","Переписка с телефона"])
         lines.extend(("Вы: " if m["role"]=="user" else "Агент: ")+m["text"] for m in reversed(messages))
         lines.extend(["","Смена цели"])
         for row in changes:
@@ -342,7 +466,7 @@ class Center:
         lines = []
         sources = {"virtual":"Симуляция","phone":"Телефон","hearing":"Автослух","scene":"Автокадр",
                    "camera":"Камера","agent":"Агент","microphone":"Микрофон"}
-        kinds = {"message":"Сообщение","description":"Описание","speech":"Речь","level":"Уровень звука",
+        kinds = {"message":"Сообщение","activity":"Смена занятия","description":"Описание","speech":"Речь","level":"Уровень звука",
                  "addressed":"Обращение","baseline":"Первый кадр","changed":"Изменение сцены",
                  "goal_set":"Новая цель","goal_cleared":"Цель снята","go":"Старт","stop":"Стоп",
                  "arrived":"Прибытие","invalidated":"Маршрут изменён","reset":"Сброс","stopped":"Остановка"}
@@ -352,6 +476,10 @@ class Center:
             kind = kinds.get(e["kind"],e["kind"])
             lines.append(f"{time.strftime('%H:%M:%S',time.localtime(e['at']))}    {source} · {kind}    {state}")
             payload = json.loads(e["payload"])
+            if e["kind"]=="activity":
+                lines.append("    "+modes[payload["mode"]])
+                if payload.get("reason"):
+                    lines.append("    "+payload["reason"])
             detail = payload.get("description") or payload.get("text")
             if detail:
                 lines.append("    "+detail[:500])
@@ -494,6 +622,8 @@ class Center:
             display(self.entries,"Не удалось прочитать журнал или запрос слишком длинный")
 
     def tab_changed(self,event):
+        if self.tabs.select()==str(self.profile_tab):
+            self.profile.load()
         if self.tabs.select()==str(self.journal):
             self.search()
         if self.tabs.select()==str(self.map):
@@ -522,6 +652,10 @@ class Center:
         if self.server and self.ended:
             return
         self.ended = True
+        self.copy.grid_remove()
+        if self.first_turn:
+            self.first_turn.cancel()
+            self.first_turn = None
         self.halt()
         self.lego.disconnect()
         self.hide_code()
